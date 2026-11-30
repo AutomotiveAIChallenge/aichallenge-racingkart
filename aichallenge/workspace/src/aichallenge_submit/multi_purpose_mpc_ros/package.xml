@@ -12,8 +12,6 @@
   <buildtool_depend>ament_cmake_python</buildtool_depend>
 
 
-  <depend>rclcpp</depend>
-  <depend>multi_purpose_mpc_ros_msgs</depend>
   <depend>autoware_auto_control_msgs</depend>
   <depend>v2x_msgs</depend>
 

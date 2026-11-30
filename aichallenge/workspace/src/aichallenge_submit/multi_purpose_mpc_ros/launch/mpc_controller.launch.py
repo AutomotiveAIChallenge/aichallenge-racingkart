@@ -2,7 +2,6 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
-from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch.actions import (
     DeclareLaunchArgument,
@@ -15,7 +14,6 @@ from launch_ros.actions import Node, SetParameter
 def launch_setup(context, *args, **kwargs):
     use_sim_time = LaunchConfiguration("use_sim_time")
     use_obstacle_avoidance = LaunchConfiguration("use_obstacle_avoidance")
-    use_boost_acceleration = LaunchConfiguration("use_boost_acceleration")
     use_stats = LaunchConfiguration("use_stats")
 
     config_path = (
@@ -39,40 +37,20 @@ def launch_setup(context, *args, **kwargs):
             "info",
         ],
         parameters=[
-            {"use_boost_acceleration": use_boost_acceleration},
             {"use_obstacle_avoidance": use_obstacle_avoidance},
             {"use_stats": use_stats},
         ],
     )
 
-    boost_commander = Node(
-        package="multi_purpose_mpc_ros",
-        executable="boost_commander",
-        name="boost_commander",
-        output="both",
-        emulate_tty=True,  # https://github.com/ros2/launch/issues/188
-        arguments=[
-            "--ros-args",
-            "--log-level",
-            "info",
-        ],
-        condition=IfCondition(use_boost_acceleration),
-    )
-
     return [
         SetParameter('use_sim_time', use_sim_time),
-        mpc_controller, boost_commander]
+        mpc_controller]
 
 
 def generate_launch_description():
     arg_configs = [
         # (arg_name, default_value, description)
         ("use_sim_time", "true", "Use simulation time or not"),
-        (
-            "use_boost_acceleration",
-            "false",
-            "Use the boost acceleration for AWSIM simulation",
-        ),
         (
             "use_obstacle_avoidance",
             "false",
