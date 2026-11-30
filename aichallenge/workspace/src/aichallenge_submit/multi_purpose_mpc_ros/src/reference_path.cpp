@@ -225,7 +225,6 @@ ReferencePath::ReferencePath(std::vector<Waypoint> waypoints, const ReferencePat
     sum = (i == 0) ? segment_lengths_[0] : sum + segment_lengths_[i];
     cumulative_lengths_[i] = sum;
   }
-  reset_dynamic_constraints();
 }
 
 const Waypoint & ReferencePath::get_waypoint(int wp_id) const
@@ -239,19 +238,6 @@ const Waypoint & ReferencePath::get_waypoint(int wp_id) const
     wp_id += n;
   }
   return waypoints_.at(static_cast<std::size_t>(wp_id));
-}
-
-Waypoint & ReferencePath::get_waypoint(const int wp_id)
-{
-  return const_cast<Waypoint &>(std::as_const(*this).get_waypoint(wp_id));
-}
-
-void ReferencePath::reset_dynamic_constraints()
-{
-  for (auto & wp : waypoints_) {
-    wp.ub_sm = wp.ub;
-    wp.lb_sm = wp.lb;
-  }
 }
 
 void ReferencePath::update_simple_path_constraints(const int horizon, const double safety_margin)

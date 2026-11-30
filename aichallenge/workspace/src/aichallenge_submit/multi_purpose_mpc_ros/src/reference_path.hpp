@@ -28,9 +28,6 @@ struct Waypoint
   // Drivable area orthogonal to the path: ub (left, positive) and lb (right, negative) [m].
   double ub{0.0};
   double lb{0.0};
-  // Bounds after subtracting the safety margin, updated by the obstacle avoidance.
-  double ub_sm{0.0};
-  double lb_sm{0.0};
   // Cells on the left and right border of the drivable area (world coordinates).
   Point2d left_border_cell;
   Point2d right_border_cell;
@@ -55,7 +52,6 @@ public:
 
   // Circular indexing for circular paths; clamped to the last waypoint otherwise.
   const Waypoint & get_waypoint(int wp_id) const;
-  Waypoint & get_waypoint(int wp_id);
 
   const std::vector<Waypoint> & waypoints() const { return waypoints_; }
   int size() const { return static_cast<int>(waypoints_.size()); }
@@ -63,9 +59,6 @@ public:
   // segment_lengths[i] is the distance from waypoint i-1 to i (segment_lengths[0] == 0).
   const std::vector<double> & segment_lengths() const { return segment_lengths_; }
   const std::vector<double> & cumulative_lengths() const { return cumulative_lengths_; }
-
-  // Restores ub_sm / lb_sm to the static bounds.
-  void reset_dynamic_constraints();
 
   // Precomputes the bounds without obstacles for every (waypoint, horizon step).
   void update_simple_path_constraints(int horizon, double safety_margin);

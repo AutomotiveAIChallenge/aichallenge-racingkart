@@ -217,7 +217,7 @@ timer（40 Hz）
 |---|---|---|
 | 1 | 前回からの時間 dt を計算し、周期数を 1 増やす | `MpcController::run` |
 | 2 | 100 周期ごとに、最新の trajectory から参照パスを作り直す。障害物ありなら先に地図をリセットし、障害物のない地図で幅を測る。障害物なしなら経路制約表を作り直す | `rebuild_reference_path` → `ReferencePath::create` |
-| 3 | V2X が更新されていれば、地図をリセットし、参照パスの近く（`max_width / 2 + vehicle_radius + 0.5` m 以内）の予測位置だけを円として描き、waypoint の `ub_sm` / `lb_sm` を戻す | `redraw_obstacles` → `OccupancyGridMap::add_obstacles` |
+| 3 | V2X が更新されていれば、地図をリセットし、参照パスの近く（`max_width / 2 + vehicle_radius + 0.5` m 以内）の予測位置だけを円として描く | `redraw_obstacles` → `OccupancyGridMap::add_obstacles` |
 | 4 | odometry から位置と向きを取り出し、最寄り waypoint と走行距離 s を更新する | `set_vehicle_pose` → `locate_on_path` |
 | 5 | MPC を解いて速度と舵角を得る（次節） | `MpcSolver::solve` |
 | 6 | 停止要求の後は、速度指令を前回の値から `a_min` で減らす（0.5 m/s 未満で 0） | `MpcController::run` |
@@ -292,7 +292,6 @@ C++ 版は、Python 版がオブジェクトの中で書き換えている状態
 | 車両の状態（pose, s, wp_id, e_y, e_ψ） | `VehicleState` | `set_vehicle_pose`、`MpcSolver::solve` | 解き直すたびに wp_id に offset が加算される（既知の問題） |
 | 前回の解（入力列）、前回の舵角、失敗回数、予測軌跡 | `MpcSolver` | `apply_solution`、`apply_previous_control` | 解けなくても予測軌跡は前回のものが残り、publish される |
 | 障害物なしの経路制約表 | `ReferencePath` | `update_simple_path_constraints`、`compute_path_bounds` | マージンを緩めて解き直すと、表の行がその場で書き換わり戻らない（既知の問題） |
-| waypoint の `ub_sm` / `lb_sm` | `ReferencePath` | `update_path_constraints`、`reset_dynamic_constraints` | 次の周期の上限にもなり、リセットまで狭まる一方（既知の問題） |
 | 障害物を描いた地図 | `OccupancyGridMap` | `add_obstacles`、`reset` | 地図の端の扱いは [Python 版との違い](#python-版との違い) を参照 |
 | V2X の直近サンプルと速度、予測した障害物 | `V2xVehicleTracker`、`MpcController` | `update_v2x` | 次の周期の最初に地図へ描かれる |
 

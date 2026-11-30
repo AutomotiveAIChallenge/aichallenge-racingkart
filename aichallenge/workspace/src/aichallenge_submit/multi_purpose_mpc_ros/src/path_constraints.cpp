@@ -110,7 +110,7 @@ class PathConstraintsBuilder
 {
 public:
   PathConstraintsBuilder(
-    ReferencePath & path, const OccupancyGridMap & map, const int wp_id, const Pose2d & pose,
+    const ReferencePath & path, const OccupancyGridMap & map, const int wp_id, const Pose2d & pose,
     const int horizon, const double model_width, const double safety_margin)
   : path_(path),
     map_(map),
@@ -139,7 +139,7 @@ private:
   {
     int n = 0;
     while (n < horizon_) {
-      Waypoint & wp = path_.get_waypoint(wp_id_ + n);
+      const Waypoint & wp = path_.get_waypoint(wp_id_ + n);
       const std::vector<Segment> & segments = free_segments_[static_cast<std::size_t>(n)];
       if (segments.size() >= 2) {
         for (const int index : select_best_combination(n)) {
@@ -225,7 +225,7 @@ private:
     return total;
   }
 
-  void add_constraint(Waypoint & wp, const Point2d & ub_ls, const Point2d & lb_ls)
+  void add_constraint(const Waypoint & wp, const Point2d & ub_ls, const Point2d & lb_ls)
   {
     double ub = compute_bound(wp, ub_ls);
     double lb = compute_bound(wp, lb_ls);
@@ -239,12 +239,6 @@ private:
 
     double ub_sm = ub - safety_margin_;
     double lb_sm = lb + safety_margin_;
-    if (wp.ub_sm < ub_sm) {
-      ub_sm = wp.ub_sm;
-    }
-    if (wp.lb_sm > lb_sm) {
-      lb_sm = wp.lb_sm;
-    }
     if (ub_sm < lb_sm) {
       log_messages_.push_back(
         {LogMessageKind::InfeasiblePath, "!!!! Infeasible path detected !!!!"});
@@ -263,8 +257,6 @@ private:
     lb_hor_.push_back(lb_sm);
     border_cells_hor_.push_back({ub_cell, lb_cell});
     border_cells_hor_sm_.push_back({ub_sm_ls, lb_sm_ls});
-    wp.ub_sm = ub_sm;
-    wp.lb_sm = lb_sm;
   }
 
   // Smooths the border cells after the safety margin: when the angle between the lines to the
@@ -280,11 +272,9 @@ private:
   void smooth_border_cell(const int mid)
   {
     const auto mid_index = static_cast<std::size_t>(mid);
-    Waypoint & wp_mid = path_.get_waypoint(wp_id_ + mid);
+    const Waypoint & wp_mid = path_.get_waypoint(wp_id_ + mid);
     std::array<Point2d, 2> new_cells = border_cells_hor_sm_[mid_index];
-    std::array<double, 2> new_bound_sm{wp_mid.ub_sm, wp_mid.lb_sm};
-    const double orig_ub_hor = ub_hor_[mid_index];
-    const double orig_lb_hor = lb_hor_[mid_index];
+    std::array<double, 2> new_bound_sm{ub_hor_[mid_index], lb_hor_[mid_index]};
     const std::array<Point2d, 2> orig_cells = border_cells_hor_sm_[mid_index];
     const std::array<double, 2> orig_bound_sm = new_bound_sm;
 
@@ -307,8 +297,7 @@ private:
 
     for (std::size_t index = 0; index < 2; ++index) {
       const double bound_sign = (index == 0) ? 1.0 : -1.0;
-      std::vector<double> & bound_hor = (index == 0) ? ub_hor_ : lb_hor_;
-      const double bound_mid = (index == 0) ? wp_mid.ub_sm : wp_mid.lb_sm;
+      const double bound_mid = orig_bound_sm[index];
       const Point2d cell_mid = border_cells_hor_sm_[mid_index][index];
 
       for (std::size_t i = 0; i < neighbor_pairs.size(); ++i) {
@@ -342,7 +331,6 @@ private:
         if (is_obstacle_around(map_, map_.world_to_map(new_cell->x, new_cell->y))) {
           continue;
         }
-        bound_hor[mid_index] = new_bound;
         new_cells[index] = *new_cell;
         new_bound_sm[index] = new_bound;
         break;
@@ -352,17 +340,15 @@ private:
     // Moving the bounds independently may make ub < lb, which makes the QP infeasible. Smoothing
     // is optional, so restore the original values in that case.
     if (new_bound_sm[0] < new_bound_sm[1]) {
-      ub_hor_[mid_index] = orig_ub_hor;
-      lb_hor_[mid_index] = orig_lb_hor;
       new_cells = orig_cells;
       new_bound_sm = orig_bound_sm;
     }
     border_cells_hor_sm_[mid_index] = new_cells;
-    wp_mid.ub_sm = new_bound_sm[0];
-    wp_mid.lb_sm = new_bound_sm[1];
+    ub_hor_[mid_index] = new_bound_sm[0];
+    lb_hor_[mid_index] = new_bound_sm[1];
   }
 
-  ReferencePath & path_;
+  const ReferencePath & path_;
   const OccupancyGridMap & map_;
   const int wp_id_;
   const Pose2d pose_;
@@ -380,7 +366,7 @@ private:
 }  // namespace
 
 PathConstraintsResult update_path_constraints(
-  ReferencePath & path, const OccupancyGridMap & map, const int wp_id, const Pose2d & pose,
+  const ReferencePath & path, const OccupancyGridMap & map, const int wp_id, const Pose2d & pose,
   const int horizon, const double model_width, const double safety_margin)
 {
   return PathConstraintsBuilder(path, map, wp_id, pose, horizon, model_width, safety_margin)

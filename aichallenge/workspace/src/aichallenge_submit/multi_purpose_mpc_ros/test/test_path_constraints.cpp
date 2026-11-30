@@ -89,31 +89,15 @@ TEST(PathConstraints, WithoutFreeSegmentReturnsLogMessageAndFallsBackToStaticBou
   EXPECT_EQ(actual.log_messages[0].kind, LogMessageKind::NoFreeSegment);
 }
 
-TEST(PathConstraints, KnownIssue_BoundsStayNarrowUntilDynamicConstraintsAreReset)
+TEST(PathConstraints, BoundsWidenAgainAfterObstacleDisappears)
 {
-  // Known issue (same as Python): ub_sm / lb_sm of the previous call limit the next call, so the
-  // bounds do not widen after the obstacle disappears until reset_dynamic_constraints().
+  // Each call depends only on the map: after the obstacle is removed, the next call uses the
+  // bound without the obstacle again.
   Fixture f;
   const int horizon = 1;
   f.map.add_obstacles({obstacle_below_path});
   update_path_constraints(f.path, f.map, target_wp_id, vehicle_pose, horizon, model_width, margin);
   f.map.reset();
-  const double expected_lb = 0.0 + margin;
-
-  const PathConstraintsResult actual = update_path_constraints(
-    f.path, f.map, target_wp_id, vehicle_pose, horizon, model_width, margin);
-
-  EXPECT_NEAR(actual.bounds.lb[0], expected_lb, 1e-9);
-}
-
-TEST(PathConstraints, ResetDynamicConstraintsWidensBoundsAgain)
-{
-  Fixture f;
-  const int horizon = 1;
-  f.map.add_obstacles({obstacle_below_path});
-  update_path_constraints(f.path, f.map, target_wp_id, vehicle_pose, horizon, model_width, margin);
-  f.map.reset();
-  f.path.reset_dynamic_constraints();
   const double expected_lb = -bound_without_obstacle;
 
   const PathConstraintsResult actual = update_path_constraints(

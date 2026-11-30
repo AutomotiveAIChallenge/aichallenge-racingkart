@@ -226,20 +226,5 @@ TEST(ReferencePath, SimplePathConstraintsAreZeroWhenMarginIsWiderThanPath)
   EXPECT_DOUBLE_EQ(first_row.lb[0], 0.0);
 }
 
-TEST(ReferencePath, ResetDynamicConstraintsRestoresStaticBounds)
-{
-  auto path = make_straight_path(make_band_map());
-  ASSERT_TRUE(path.has_value());
-  Waypoint & wp = path->get_waypoint(middle_waypoint);
-  const double narrowed_bound = 0.1;
-  wp.ub_sm = narrowed_bound;
-  wp.lb_sm = -narrowed_bound;
-
-  path->reset_dynamic_constraints();
-
-  EXPECT_DOUBLE_EQ(wp.ub_sm, wp.ub);
-  EXPECT_DOUBLE_EQ(wp.lb_sm, wp.lb);
-}
-
 }  // namespace
 }  // namespace multi_purpose_mpc_ros

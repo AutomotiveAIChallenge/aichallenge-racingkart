@@ -266,7 +266,6 @@ void MpcController::redraw_obstacles()
   obstacles_updated_ = false;
   map_.reset();
   map_.add_obstacles(filter_obstacles_to_corridor(dynamic_obstacles_));
-  path_.reset_dynamic_constraints();
 }
 
 std::vector<Obstacle> MpcController::filter_obstacles_to_corridor(

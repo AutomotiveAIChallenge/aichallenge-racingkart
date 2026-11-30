@@ -19,11 +19,10 @@ struct PathConstraintsResult
 };
 
 // ReferencePath.update_path_constraints in Python: bounds of the drivable area for each step of
-// the horizon on the map with obstacles. Updates ub_sm / lb_sm of the waypoints in the horizon,
-// which are used as limits in the next call until reset_dynamic_constraints() is called.
+// the horizon on the map with obstacles. Each call depends only on its arguments.
 PathConstraintsResult update_path_constraints(
-  ReferencePath & path, const OccupancyGridMap & map, int wp_id, const Pose2d & pose, int horizon,
-  double model_width, double safety_margin);
+  const ReferencePath & path, const OccupancyGridMap & map, int wp_id, const Pose2d & pose,
+  int horizon, double model_width, double safety_margin);
 
 }  // namespace multi_purpose_mpc_ros
 
