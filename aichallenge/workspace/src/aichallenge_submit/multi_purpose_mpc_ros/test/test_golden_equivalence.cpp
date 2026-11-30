@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <regex>
 #include <stdexcept>
 #include <string>
@@ -23,7 +25,31 @@ namespace multi_purpose_mpc_ros
 namespace
 {
 constexpr char package_dir[] = MPC_PACKAGE_DIR;
-constexpr char golden_dir[] = MPC_PACKAGE_DIR "/test/data/golden/";
+
+// Directory of the golden data: test/data/golden (committed scenarios), or the directory given by
+// the environment variable MPC_GOLDEN_DIR (e.g. all the scenarios generated with --all).
+std::string golden_dir()
+{
+  const char * const env = std::getenv("MPC_GOLDEN_DIR");
+  if (env != nullptr && *env != '\0') {
+    return std::string(env) + "/";
+  }
+  return std::string(MPC_PACKAGE_DIR) + "/test/data/golden/";
+}
+
+// Every JSON file in the golden directory except map.json is a scenario.
+std::vector<std::string> find_scenarios()
+{
+  std::vector<std::string> scenarios;
+  for (const auto & entry : std::filesystem::directory_iterator(golden_dir())) {
+    const std::filesystem::path & path = entry.path();
+    if (path.extension() == ".json" && path.stem() != "map") {
+      scenarios.push_back(path.stem().string());
+    }
+  }
+  std::sort(scenarios.begin(), scenarios.end());
+  return scenarios;
+}
 
 // Tolerances. The QP data are computed with the same formulas, the solution is computed by OSQP
 // whose termination tolerance is 1e-3.
@@ -129,7 +155,7 @@ v2x_msgs::msg::V2XVehiclePositionArray create_v2x(
 
 TEST(GoldenEquivalence, MapAndLineDrawingMatchPython)
 {
-  const YAML::Node golden = YAML::LoadFile(std::string(golden_dir) + "map.json");
+  const YAML::Node golden = YAML::LoadFile(golden_dir() + "map.json");
   for (const auto & entry : golden["maps"]) {
     const YAML::Node m = entry.second;
     const OccupancyGridMap map =
@@ -239,7 +265,7 @@ class GoldenScenario : public ::testing::TestWithParam<std::string>
 
 TEST_P(GoldenScenario, OutputsMatchPython)
 {
-  const YAML::Node golden = YAML::LoadFile(std::string(golden_dir) + GetParam() + ".json");
+  const YAML::Node golden = YAML::LoadFile(golden_dir() + GetParam() + ".json");
   LoadedConfig config = load_config(
     std::string(package_dir) + "/config/" + golden["config_file"].as<std::string>(),
     golden["use_obstacle_avoidance"].as<bool>());
@@ -358,11 +384,8 @@ TEST_P(GoldenScenario, OutputsMatchPython)
 }
 
 INSTANTIATE_TEST_SUITE_P(
-  Python, GoldenScenario,
-  ::testing::Values(
-    "citycircuit_basic", "citycircuit_stop_request", "citycircuit_avoidance",
-    "citycircuit_v2x_anomaly", "citycircuit_tuning", "citycircuit_infeasible",
-    "citycircuit_open_path_end", "kashiwanoha_basic"));
+  Python, GoldenScenario, ::testing::ValuesIn(find_scenarios()),
+  [](const ::testing::TestParamInfo<std::string> & info) { return info.param; });
 
 }  // namespace
 }  // namespace multi_purpose_mpc_ros

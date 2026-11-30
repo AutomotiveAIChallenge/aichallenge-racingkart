@@ -206,9 +206,17 @@ test/test_golden_equivalence.cpp（gtest）
   └─ 同じ入力を MpcController に与え、上の出力を比べる（メッセージは数値を除いた文言）
 ```
 
+| golden データ | 確かめること |
+|---|---|
+| `citycircuit_basic.json`（110 周期、約 0.29 MB） | 通常の走行（参照パス、QP、解、指令）と、100 周期目の参照パスの作り直し |
+| `map.json` | 地図の前処理（穴埋め）と `line_aa` |
+
+許容誤差は、参照パス 1e-9、QP 1e-6、解と指令 1e-3。許容誤差 0 で比べると、参照パス・QP・解は一致し、指令だけが最大 2.4e-7 ずれる（メッセージのフィールドが float32 のため）。
+
+`generate_golden.py` には、上に加えて次の 7 シナリオがある。データは大きさを抑えるため commit していないが、`--all` で作り直してテストできる（下の手順）。移植時にはこの 8 シナリオすべてで一致を確かめており、許容誤差 0 での差は QP の l / u が最大 4.4e-16、解が最大 1.9e-12 だった。
+
 | シナリオ | 確かめること |
 |---|---|
-| `citycircuit_basic`（130 周期） | 通常の走行、参照パスの作り直し |
 | `citycircuit_stop_request`（200 周期） | 停止要求後の減速と、0.5 m/s 未満で 0 |
 | `citycircuit_avoidance`（130 周期） | 障害物ありの経路制約、解けない周期 |
 | `citycircuit_v2x_anomaly`（60 周期） | V2X の位置の跳び、速度上限超えの警告とリセット |
@@ -216,11 +224,17 @@ test/test_golden_equivalence.cpp（gtest）
 | `citycircuit_infeasible`（70 周期） | QP が infeasible のとき前回の解を使う |
 | `citycircuit_open_path_end` | 周回しない経路の終端で Python 版が `ValueError` で止まる周期に、C++ 版も例外を投げる |
 | `kashiwanoha_basic`（60 周期） | 毎周期の安全マージンの緩和と解き直し |
-| `map.json` | 地図の前処理（穴埋め）と `line_aa` |
 
-許容誤差は、参照パス 1e-9、QP 1e-6、解と指令 1e-3。許容誤差 0 で比べたときの差は、QP の l / u が最大 4.4e-16、解が最大 1.9e-12（どちらも `citycircuit_v2x_anomaly` のみ）、指令が最大 2.4e-7（メッセージのフィールドが float32 のため）。
+シナリオは `generate_golden.py` の `SCENARIOS` に、`avoidance`・`stop_cycle`・`tuning_cycle`・`v2x_anomaly`・`lateral_shift`・`config_overrides` のキーで追加できる。commit するのは `COMMITTED_SCENARIOS` に挙げたものだけ。`test_golden_equivalence` は golden のディレクトリにある JSON（`map.json` 以外）をすべてシナリオとして読む。
 
 確かめていないもの：解けない状態が 20 周期以上続いてから回復したときのメッセージ（`Problem solved after … infeasible iterations`、`No control signal computed!`）。
+
+それ以外のテスト：
+
+| テスト | 内容 |
+|---|---|
+| `test_<クラス名>`（`test_geometry`、`test_mpc_solver` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats` の単体テスト。Python 版から引き継いだ既知の問題は `KnownIssue_` で始まるテストで現在の挙動を固定している |
+| `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを確かめる |
 
 golden データの作り直し（autoware コンテナ内、`make autoware-build` の後）：
 
@@ -231,6 +245,16 @@ source /aichallenge/workspace/install/setup.bash
 PKG=/aichallenge/workspace/src/aichallenge_submit/multi_purpose_mpc_ros
 "$(ros2 pkg prefix multi_purpose_mpc_ros)/.venv/bin/python3" \
   "$PKG/test/golden/generate_golden.py" --output "$PKG/test/data/golden"
+```
+
+全シナリオでのテスト（commit していないシナリオを含む。データは別のディレクトリに作り、`MPC_GOLDEN_DIR` で指定する）：
+
+```bash
+"$(ros2 pkg prefix multi_purpose_mpc_ros)/.venv/bin/python3" \
+  "$PKG/test/golden/generate_golden.py" --all --output /tmp/mpc_golden_all
+cd /aichallenge/workspace
+MPC_GOLDEN_DIR=/tmp/mpc_golden_all colcon test --packages-select multi_purpose_mpc_ros \
+  --ctest-args -R test_golden_equivalence --event-handlers console_direct+
 ```
 
 テストの実行（autoware コンテナ内）：
