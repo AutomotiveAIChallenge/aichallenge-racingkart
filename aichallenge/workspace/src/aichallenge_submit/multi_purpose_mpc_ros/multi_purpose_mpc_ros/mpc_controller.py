@@ -19,7 +19,7 @@ from rclpy.parameter import Parameter
 from visualization_msgs.msg import Marker, MarkerArray
 from rclpy.qos import QoSProfile, QoSDurabilityPolicy, QoSReliabilityPolicy, QoSHistoryPolicy
 
-from std_msgs.msg import Empty, Bool, Float32MultiArray
+from std_msgs.msg import Empty, Bool
 from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Quaternion, Pose2D, Point, Vector3
 from std_msgs.msg import ColorRGBA
@@ -111,8 +111,6 @@ class MPCConfig:
 class MPCController(Node):
 
     PKG_PATH: str = get_package_share_directory('multi_purpose_mpc_ros') + "/"
-    # MAX_LAPS = 6
-    MAX_LAPS = 10000
 
     SHOW_PLOT_ANIMATION = False
     PLOT_RESULTS = False
@@ -446,11 +444,6 @@ class MPCController(Node):
             self._waypoint_xy = np.empty((0, 2), dtype=np.float64)
             self._update_waypoint_xy()
 
-        # Laps
-        self._current_laps = 1
-        self._last_lap_time = 0.0
-        self._lap_times = [None] * (self.MAX_LAPS + 1) # +1 means include lap 0
-
         # stats
         self._stats = ExecutionStats(self.get_logger(), window_size=50, record_count_threshold=1000)
 
@@ -500,10 +493,6 @@ class MPCController(Node):
             Trajectory, "planning/scenario_planning/trajectory", self._trajectory_callback, trajectory_qos)
         self._stop_request_sub = self.create_subscription(
             Empty, "/control/mpc/stop_request", self._stop_request_callback, 1)
-
-        if self.use_sim_time:
-            self._awsim_status_sub = self.create_subscription(
-                Float32MultiArray, "/awsim/status", self._awsim_status_callback, 1)
 
         if self.USE_OBSTACLE_AVOIDANCE:
             self._v2x_sub = self.create_subscription(
@@ -559,21 +548,6 @@ class MPCController(Node):
 
     def _trajectory_callback(self, msg):
         self._trajectory = msg
-
-    def _awsim_status_callback(self, msg):
-        laps = int(msg.data[1])
-        lap_time = msg.data[2]
-        # section = int(msg.data[3])
-
-        if self._current_laps is None:
-            self._current_laps = 1 if laps == 0 else laps
-
-        if laps > self._current_laps:
-            self.get_logger().info(f'\033[32mLap {self._current_laps} completed! Lap time: {self._last_lap_time} s\033[0m')
-            self._lap_times[self._current_laps] = self._last_lap_time
-            self._current_laps = laps
-
-        self._last_lap_time = lap_time
 
     def _stop_request_callback(self, msg: Empty) -> None:
         if self._enable_control:
@@ -778,7 +752,7 @@ class MPCController(Node):
 
         # Log states
         self._sim_logger.log(self._car, u, t)
-        self._sim_logger.plot_animation(t, self._loop, self._current_laps, self._lap_times, False, u, self._mpc, self._car)
+        self._sim_logger.plot_animation(t, self._loop, False, u, self._mpc, self._car)
 
         # 約 0.25 秒ごとに予測結果を表示
         if (self._mpc.current_prediction is not None) and (self._loop % (self._mpc_cfg.control_rate // 4) == 0):
@@ -854,7 +828,7 @@ class MPCController(Node):
         self.get_logger().warn(">> Stop Completed!")
 
         # show results
-        self._sim_logger.show_results(self._current_laps, self._lap_times, self._car)
+        self._sim_logger.show_results(self._car)
 
     @classmethod
     def in_pkg_share(cls, file_path: str) -> str:
