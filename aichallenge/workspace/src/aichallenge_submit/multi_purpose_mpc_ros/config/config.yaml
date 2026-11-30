@@ -8,21 +8,9 @@ map:
   # path from pkg share dir
   yaml_path: "env/final_ver3/occupancy_grid_map.yaml"
 
-waypoints:
-  # path from pkg share dir
-  # csv_path: "maps/occupancy_grid_map_waypoints.csv"
-  csv_path: ""
-
 reference_path:
-  # 中心線(参照パス)の取得元を切り替える。
-  #   true : /planning/scenario_planning/trajectory トピックから取得。
-  #          このとき下記 csv_path は使われない(CSVは読み込まれない)。速度は topic の longitudinal_velocity_mps を使う。
-  #          circular は trajectory の形状に合わせる(閉ループ→true / 開経路・前方ウィンドウ→false)。
-  #   false: csv_path の CSV から取得(csv_path が空なら waypoints.csv_path)。
-  update_by_topic: true
-  # 参照パスCSV(pkg share 基準)。update_by_topic: false(CSVモードの中心線)のときのみ読み込まれる。
-  # "" にすると waypoints.csv_path(列: wp_x,wp_y)にフォールバックする。
-  csv_path: "env/final_ver3/traj_mincurv.csv"
+  # 中心線(参照パス)は /planning/scenario_planning/trajectory トピックから取得する。
+  # 速度は trajectory の longitudinal_velocity_mps を使う。
   resolution: 0.6
   smoothing_distance: 2
   max_width: 6.0

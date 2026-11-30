@@ -41,7 +41,7 @@ from multi_purpose_mpc_ros.core.map import Map, Obstacle
 from multi_purpose_mpc_ros.core.reference_path import ReferencePath
 from multi_purpose_mpc_ros.core.spatial_bicycle_models import BicycleModel
 from multi_purpose_mpc_ros.core.MPC import MPC
-from multi_purpose_mpc_ros.core.utils import load_waypoints, kmh_to_m_per_sec, load_ref_path
+from multi_purpose_mpc_ros.core.utils import kmh_to_m_per_sec
 
 # Project
 from multi_purpose_mpc_ros.common import convert_to_namedtuple, file_exists
@@ -175,7 +175,7 @@ class MPCController(Node):
             cfg: NamedTuple = convert_to_namedtuple(yaml.safe_load(f)) # type: ignore
 
         # Check if the files exist
-        mandatory_files = [cfg.map.yaml_path, cfg.waypoints.csv_path] # type: ignore
+        mandatory_files = [cfg.map.yaml_path] # type: ignore
         for file_path in mandatory_files:
             file_exists(self.in_pkg_share(file_path))
         return cfg
@@ -208,7 +208,7 @@ class MPCController(Node):
             return None
 
         # trajectory の longitudinal_velocity_mps を各 waypoint の参照速度に割り当てる。
-        # これにより CSV に依存せず、topic 由来の速度を使う。
+        # これにより topic 由来の速度を使う。
         self._assign_velocity_from_trajectory(reference_path, wp_x, wp_y, wp_v)
 
         return reference_path
@@ -270,7 +270,7 @@ class MPCController(Node):
             mpc_cfg = self._mpc_cfg
 
             if self._mpc is None or self._reference_path is None:
-                # topic モードでは MPC 構築(run())前にパラメータ更新が来る可能性がある。
+                # MPC 構築(run())前にパラメータ更新が来る可能性がある。
                 self.get_logger().warn("MPC 未初期化のためパラメータ更新をスキップしました")
                 return SetParametersResult(successful=True)
 
@@ -353,36 +353,6 @@ class MPCController(Node):
         def create_map() -> Map:
             return Map(self.in_pkg_share(self._cfg.map.yaml_path)) # type: ignore
 
-        def create_ref_path(map: Map) -> ReferencePath:
-            cfg_ref_path = self._cfg.reference_path # type: ignore
-
-            is_ref_path_given = cfg_ref_path.csv_path != "" # type: ignore
-            if is_ref_path_given:
-                print("Using given reference path")
-                wp_x, wp_y, _, _ = load_ref_path(self.in_pkg_share(self._cfg.reference_path.csv_path)) # type: ignore
-                return ReferencePath(
-                    map,
-                    wp_x,
-                    wp_y,
-                    cfg_ref_path.resolution,
-                    cfg_ref_path.smoothing_distance,
-                    cfg_ref_path.max_width,
-                    cfg_ref_path.circular)
-
-            else:
-                print("Using waypoints to create reference path")
-                wp_x, wp_y = load_waypoints(self.in_pkg_share(self._cfg.waypoints.csv_path)) # type: ignore
-
-                return ReferencePath(
-                    map,
-                    wp_x,
-                    wp_y,
-                    cfg_ref_path.resolution,
-                    cfg_ref_path.smoothing_distance,
-                    cfg_ref_path.max_width,
-                    cfg_ref_path.circular)
-
-
         def create_car(ref_path: ReferencePath) -> BicycleModel:
             cfg_model = self._cfg.bicycle_model # type: ignore
             return BicycleModel(
@@ -441,36 +411,22 @@ class MPCController(Node):
 
             return mpc_cfg, mpc
 
-        def compute_speed_profile(car: BicycleModel, mpc_config: MPCConfig) -> None:
-            speed_profile_constraints = {
-                "a_min": mpc_config.a_min, "a_max": mpc_config.a_max,
-                "v_min": 0.0, "v_max": mpc_config.v_max, "ay_max": mpc_config.ay_max}
-            car.reference_path.compute_speed_profile(speed_profile_constraints)
-
         # run() から参照パス構築をやり直せるようにクロージャを保持する
         self._create_car_fn = create_car
         self._create_mpc_fn = create_mpc
 
         self._map = create_map()
-        self._update_by_topic = bool(self._cfg.reference_path.update_by_topic) # type: ignore
 
-        if self._update_by_topic and self.USE_OBSTACLE_AVOIDANCE:
+        if self.USE_OBSTACLE_AVOIDANCE:
             # OGMベースの障害物回避は対応したが実走未検証。
             self.get_logger().warn(
-                "update_by_topic と障害物回避の併用は実走未検証です")
+                "trajectory トピック入力と障害物回避の併用は実走未検証です")
 
-        if self._update_by_topic:
-            # topic モード: CSV を読み込まない。
-            # 参照パス・車両モデル・MPC は最初の trajectory 受信後に run() で構築する。
-            self._mpc_cfg = create_mpc_config()
-            self._reference_path: Optional[ReferencePath] = None
-            self._car: Optional[BicycleModel] = None
-            self._mpc: Optional[MPC] = None
-        else:
-            self._reference_path = create_ref_path(self._map)
-            self._car = create_car(self._reference_path)
-            self._mpc_cfg, self._mpc = create_mpc(self._car)
-            compute_speed_profile(self._car, self._mpc_cfg)
+        # 参照パス・車両モデル・MPC は最初の trajectory 受信後に run() で構築する。
+        self._mpc_cfg = create_mpc_config()
+        self._reference_path: Optional[ReferencePath] = None
+        self._car: Optional[BicycleModel] = None
+        self._mpc: Optional[MPC] = None
 
         self._trajectory: Optional[Trajectory] = None
 
@@ -496,7 +452,7 @@ class MPCController(Node):
             self._v2x_corridor_threshold_sq = (
                 ref_max_width / 2.0 + self._v2x_vehicle_radius + 0.5
             ) ** 2
-            # topicモードでは setup 時点で参照パス未構築(None)。空で初期化し、
+            # setup 時点では参照パス未構築(None)。空で初期化し、
             # run()/再構築時に _update_waypoint_xy() で更新する。
             self._waypoint_xy = np.empty((0, 2), dtype=np.float64)
             self._update_waypoint_xy()
@@ -692,8 +648,7 @@ class MPCController(Node):
         self._wait_until_message_received(lambda: self._odom, 'odometry', timeout)
 
     def _wait_until_trajectory_received(self, timeout: float = 30.) -> None:
-        if self._cfg.reference_path.update_by_topic:
-            self._wait_until_message_received(lambda: self._trajectory, 'trajectory', timeout)
+        self._wait_until_message_received(lambda: self._trajectory, 'trajectory', timeout)
 
     def _publish_mpc_pred_marker(self, x_pred, y_pred):
         pred_marker_array = MarkerArray()
@@ -778,30 +733,29 @@ class MPCController(Node):
 
         if self._loop % 100 == 0:
             # update reference path
-            if self._cfg.reference_path.update_by_topic: # type: ignore
-                if self.USE_OBSTACLE_AVOIDANCE:
-                    # 新パスの静的コリドー(_compute_width)は構築時のマップ状態で決まる。
-                    # マップに障害物が残っていると静的コリドーが障害物位置で狭まり(中心線上
-                    # なら潰れてフォールバック)、動的回避の基準が壊れる。CSVモードが init 時
-                    # (=障害物なし)で構築されるのと同条件にするため、構築前にマップを戻し、
-                    # 構築後に下の障害物ブロックで障害物を再登録・動的制約を再構築させる。
-                    self._map.reset_map()
-                    self._obstacles_updated = True
-                new_referece_path = self._create_reference_path_from_autoware_trajectory(self._trajectory)
-                if new_referece_path is not None:
-                    # MPCコンストラクタと同様に path_constraints を計算しておく。
-                    # これを行わないと get_control() -> _init_problem() で
-                    # reference_path.path_constraints が None のまま参照されクラッシュする。
-                    if not self.USE_OBSTACLE_AVOIDANCE:
-                        new_referece_path.update_simple_path_constraints(
-                            self._mpc.N, self._car.safety_margin)
-                    self._car.reference_path = new_referece_path
-                    # self._reference_path も car と一致させる(障害物処理が
-                    # self._reference_path を参照するため、乖離させない)。
-                    self._reference_path = new_referece_path
-                    self._car.update_reference_path(self._car.reference_path)
-                    # 障害物回避のコリドー絞り込み用 waypoint 配列を更新。
-                    self._update_waypoint_xy()
+            if self.USE_OBSTACLE_AVOIDANCE:
+                # 新パスの静的コリドー(_compute_width)は構築時のマップ状態で決まる。
+                # マップに障害物が残っていると静的コリドーが障害物位置で狭まり(中心線上
+                # なら潰れてフォールバック)、動的回避の基準が壊れる。障害物なしの状態で
+                # 構築するため、構築前にマップを戻し、
+                # 構築後に下の障害物ブロックで障害物を再登録・動的制約を再構築させる。
+                self._map.reset_map()
+                self._obstacles_updated = True
+            new_referece_path = self._create_reference_path_from_autoware_trajectory(self._trajectory)
+            if new_referece_path is not None:
+                # MPCコンストラクタと同様に path_constraints を計算しておく。
+                # これを行わないと get_control() -> _init_problem() で
+                # reference_path.path_constraints が None のまま参照されクラッシュする。
+                if not self.USE_OBSTACLE_AVOIDANCE:
+                    new_referece_path.update_simple_path_constraints(
+                        self._mpc.N, self._car.safety_margin)
+                self._car.reference_path = new_referece_path
+                # self._reference_path も car と一致させる(障害物処理が
+                # self._reference_path を参照するため、乖離させない)。
+                self._reference_path = new_referece_path
+                self._car.update_reference_path(self._car.reference_path)
+                # 障害物回避のコリドー絞り込み用 waypoint 配列を更新。
+                self._update_waypoint_xy()
 
             def plot_reference_path(car):
                 import matplotlib.pyplot as plt
@@ -902,16 +856,15 @@ class MPCController(Node):
         self._wait_until_odom_received()
         self._wait_until_trajectory_received()
 
-        # topic モード: trajectory 受信後すぐに参照パス・車両モデル・MPC を構築する。
+        # trajectory 受信後すぐに参照パス・車両モデル・MPC を構築する。
         # (MPC コンストラクタが path_constraints を計算)
-        if self._update_by_topic:
-            reference_path = self._create_reference_path_from_autoware_trajectory(self._trajectory)
-            if reference_path is None:
-                raise RuntimeError("受信した trajectory から参照パスを構築できませんでした")
-            self._reference_path = reference_path
-            self._car = self._create_car_fn(reference_path)
-            self._mpc_cfg, self._mpc = self._create_mpc_fn(self._car)
-            self._update_waypoint_xy()
+        reference_path = self._create_reference_path_from_autoware_trajectory(self._trajectory)
+        if reference_path is None:
+            raise RuntimeError("受信した trajectory から参照パスを構築できませんでした")
+        self._reference_path = reference_path
+        self._car = self._create_car_fn(reference_path)
+        self._mpc_cfg, self._mpc = self._create_mpc_fn(self._car)
+        self._update_waypoint_xy()
 
         # initialize car states
         pose = odom_to_pose_2d(self._odom) # type: ignore
@@ -947,7 +900,7 @@ class MPCController(Node):
         self.get_logger().warn("Stopping...")
         self.get_logger().warn("----------------------")
 
-        # topicモードで trajectory 受信前にエラー等で停止した場合、MPC/車両モデルが
+        # trajectory 受信前にエラー等で停止した場合、MPC/車両モデルが
         # 未構築(None)。制御ループや結果表示は行わず、停止指令だけ出して戻る。
         if self._mpc is None or self._car is None:
             zero_cmd = self._create_ackerman_control_command(

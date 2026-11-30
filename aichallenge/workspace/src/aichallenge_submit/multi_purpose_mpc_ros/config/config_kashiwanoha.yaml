@@ -8,16 +8,7 @@ map:
   # path from pkg share dir
   yaml_path: "env/kashiwanoha/occupancy_grid_map.yaml"
 
-waypoints:
-  # path from pkg share dir
-  # csv_path: "maps/occupancy_grid_map_waypoints.csv"
-  csv_path: ""
-
 reference_path:
-  update_by_topic: true
-  # path from pkg share dir
-  # csv_path: ""
-  csv_path: "env/kashiwanoha/traj_mincurv.csv"
   resolution: 0.6
   smoothing_distance: 2
   max_width: 6.0
