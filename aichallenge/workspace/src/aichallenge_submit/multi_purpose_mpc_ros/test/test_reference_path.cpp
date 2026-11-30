@@ -226,19 +226,6 @@ TEST(ReferencePath, SimplePathConstraintsAreZeroWhenMarginIsWiderThanPath)
   EXPECT_DOUBLE_EQ(first_row.lb[0], 0.0);
 }
 
-TEST(ReferencePath, SetVRefOverwritesAllWaypoints)
-{
-  auto path = make_straight_path(make_open_map(), 1.0, 3.0);
-  ASSERT_TRUE(path.has_value());
-  const double new_v_ref = 2.5;
-
-  path->set_v_ref(new_v_ref);
-
-  for (const auto & wp : path->waypoints()) {
-    EXPECT_DOUBLE_EQ(wp.v_ref, new_v_ref);
-  }
-}
-
 TEST(ReferencePath, ResetDynamicConstraintsRestoresStaticBounds)
 {
   auto path = make_straight_path(make_band_map());

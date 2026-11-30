@@ -302,11 +302,9 @@ void MpcController::update_tuning(const TuningUpdate & update)
 {
   MpcSolverParams params = solver_.params();
   if (update.v_max_kmh) {
-    // NOTE: the Python implementation stores the value in km/h for the deceleration limit and
-    // overwrites the reference velocity of all the waypoints (until the next path rebuild).
-    decel_v_max_ = *update.v_max_kmh;
+    // v_max is an upper limit only: the reference velocity keeps coming from the trajectory.
+    decel_v_max_ = kmh_to_m_per_sec(*update.v_max_kmh);
     params.v_max = kmh_to_m_per_sec(*update.v_max_kmh);
-    path_.set_v_ref(kmh_to_m_per_sec(*update.v_max_kmh));
   }
   if (update.steering_tire_angle_gain_var) {
     config_.steering_tire_angle_gain_var = *update.steering_tire_angle_gain_var;

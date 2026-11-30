@@ -64,7 +64,6 @@ public:
   const std::vector<double> & segment_lengths() const { return segment_lengths_; }
   const std::vector<double> & cumulative_lengths() const { return cumulative_lengths_; }
 
-  void set_v_ref(double v_ref);
   // Restores ub_sm / lb_sm to the static bounds.
   void reset_dynamic_constraints();
 

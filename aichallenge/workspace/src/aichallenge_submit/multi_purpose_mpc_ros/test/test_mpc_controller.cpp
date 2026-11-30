@@ -43,9 +43,10 @@ class Driver
 public:
   Driver(const MpcControllerConfig & config, const double trajectory_velocity)
   : trajectory_(make_straight_trajectory(trajectory_velocity)),
-    controller_(MpcController::create(
-      config, make_open_map(), trajectory_, make_odometry(vehicle_x, path_y, vehicle_yaw, 0.0),
-      rclcpp::Time(0)))
+    controller_(
+      MpcController::create(
+        config, make_open_map(), trajectory_, make_odometry(vehicle_x, path_y, vehicle_yaw, 0.0),
+        rclcpp::Time(0)))
   {
   }
 
@@ -183,21 +184,40 @@ TEST(MpcController, ReferencePathIsRebuiltEveryHundredCycles)
   }
 }
 
-TEST(MpcController, KnownIssue_VMaxUpdateKeepsKmhValueForDeceleration)
+TEST(MpcController, VMaxUpdateLimitsDecelerationInMetersPerSecond)
 {
-  // Known issue (same as Python): after v_max is changed to 10 km/h (2.78 m/s), the deceleration
-  // limit keeps the value 10 as m/s, so a command of about 5 m/s is not clipped to 2.78 m/s.
+  // After v_max is changed to 10 km/h, the velocity command of about 5 m/s while decelerating is
+  // clipped to 10 / 3.6 m/s.
   Driver driver(make_default_config(), fast_velocity);
   const double vehicle_speed = fast_velocity;
   const double speed_before_stop = driver.run(vehicle_speed).command_raw.longitudinal.speed;
+  const double new_v_max_kmh = 10.0;
   TuningUpdate update;
-  update.v_max_kmh = 10.0;
+  update.v_max_kmh = new_v_max_kmh;
   driver.controller().update_tuning(update);
-  const double expected = speed_before_stop + deceleration_per_cycle;
+  const double expected = new_v_max_kmh / 3.6;
 
   const ControlResult actual = driver.run(vehicle_speed, false);
 
+  ASSERT_GT(speed_before_stop + deceleration_per_cycle, expected);
   EXPECT_NEAR(actual.command_raw.longitudinal.speed, expected, 1e-6);
+}
+
+TEST(MpcController, VMaxUpdateKeepsReferenceVelocityOfTrajectory)
+{
+  // Raising v_max above the trajectory velocity does not change the reference velocity.
+  // The linear cost of v_0 is -R[0] * v_ref, after the 3 x (N + 1) state entries.
+  const MpcControllerConfig config = make_default_config();
+  Driver driver(config, cruise_velocity);
+  TuningUpdate update;
+  update.v_max_kmh = 30.0;  // 8.33 m/s > cruise_velocity
+  driver.controller().update_tuning(update);
+  const std::size_t index_of_v0_cost = static_cast<std::size_t>(n_states * (config.horizon + 1));
+  const double expected = -config.r[0] * cruise_velocity;
+
+  const ControlResult actual = driver.run(cruise_velocity);
+
+  EXPECT_DOUBLE_EQ(actual.solver.problem.q[index_of_v0_cost], expected);
 }
 
 TEST(MpcController, YawFromQuaternionOfRotationAroundZ)

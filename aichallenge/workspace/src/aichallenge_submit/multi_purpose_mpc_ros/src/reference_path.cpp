@@ -246,13 +246,6 @@ Waypoint & ReferencePath::get_waypoint(const int wp_id)
   return const_cast<Waypoint &>(std::as_const(*this).get_waypoint(wp_id));
 }
 
-void ReferencePath::set_v_ref(const double v_ref)
-{
-  for (auto & wp : waypoints_) {
-    wp.v_ref = v_ref;
-  }
-}
-
 void ReferencePath::reset_dynamic_constraints()
 {
   for (auto & wp : waypoints_) {
