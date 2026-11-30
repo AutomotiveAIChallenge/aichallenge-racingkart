@@ -240,30 +240,7 @@ ROS 2 ノード。入出力、参照パスの再構築、障害物の更新、MP
 
 ## C++ 実装（移植中）
 
-Python 版と同じ結果を出すことを優先して移植している（既知の問題も同じ挙動のまま）。コア（`rclcpp::Node`・ファイル IO・publish・ログを持たない）と、ノード層（ROS 2 とファイル IO）に分けている。
-
-| C++ | 層 | Python |
-|---|---|---|
-| `MpcControllerNode` | ノード | `MPCController` の ROS 部分、`scripts/mpc_controller` |
-| `config_loader` | ノード（ROS には依存しないがファイル IO） | `_load_config()`、`Map.__init__()` の読み込み |
-| `MpcController` | コア | `MPCController._control()`、`run()` の初期化 |
-| `MpcSolver` / `osqp_solver` | コア | `MPC` |
-| `ReferencePath` / `update_path_constraints` | コア | `ReferencePath`、`_assign_velocity_from_trajectory()` |
-| `spatial_bicycle_model` | コア | `BicycleModel` |
-| `OccupancyGridMap` | コア | `Map` |
-| `V2xVehicleTracker` | コア | `V2XVehicleTracker` |
-
-Python 版との違い：
-
-- config のパスは ROS パラメータ `config_path` で渡す（composable node のため）。
-- 起動時は timer で odometry と trajectory を待ち、届くまで 5 秒ごとに WARN を出す。Python 版のような 30 秒のタイムアウトはない。参照パスを作れないときも ERROR を出して次の周期で作り直す。
-- 終了時（Ctrl-C）の減速ループはない。停止は `/control/mpc/stop_request` で行う。
-- コアはメッセージを戻り値で返し、ノードが `RCLCPP_*` で出す（Python 版の `print()` は ROS のログになる）。同じメッセージが続く場合は 5 秒に 1 回に間引く。
-- コアを作る前に届いた V2X は直近 2 件を保持し、作った直後に渡す。
-- 障害物を描く正方形が地図の端にかかるとき、Python 版は `IndexError` で止まるが、C++ 版は地図内の部分だけ描く。
-- 例外（周回しない経路の終端で horizon が N より短くなったときなど）は Python 版と同じくノードを止める。
-
-Python 版との等価性は `test/test_golden_equivalence.cpp` で確かめる（Python 版から作った golden データと、参照パス・QP・解・指令・メッセージを比べる）。
+同じパッケージの `src/` に C++ 版があり、`control/mpc.launch.xml` の `use_cpp_mpc`（既定 `false`）で切り替える。Python 版と同じ結果を出すことを優先して移植しており、上の既知の問題も同じ挙動のまま。設計方針、構成、処理の流れ、Python 版との違い、等価性の確認方法は [mpc-controller-cpp.md](mpc-controller-cpp.md) を参照。
 
 ## 既知の問題（C++ 移植時の修正候補）
 
