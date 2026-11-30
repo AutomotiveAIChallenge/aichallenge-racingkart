@@ -21,7 +21,7 @@
 | 実装 | 起動するもの | config の渡し方 | 位置づけ |
 |---|---|---|---|
 | C++ 版（既定） | `mpc_controller_node`（composable node `multi_purpose_mpc_ros::MpcControllerNode`） | ROS パラメータ `config_path` | 既定の実装 |
-| Python 版（`use_cpp_mpc:=false`） | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 | 移植元。C++ 版の正解データ（golden）の生成にも使う |
+| Python 版（`use_cpp_mpc:=false`） | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 | 移植元 |
 
 C++ 版は Python 版と同じ結果を出すように移植しており、Python 版の既知の問題も同じ挙動のまま（[既知の問題](#既知の問題)）。ノード名、トピック、config ファイル、ROS パラメータは両方で同じ。違いは [Python 版との違い](#python-版との違い) にまとめた。
 
@@ -71,9 +71,6 @@ multi_purpose_mpc_ros/
     ├── test_<クラス名>.cpp            # C++ 版の単体テスト
     ├── test_utils.hpp                 # 単体テストの共通ヘルパー
     ├── test_mpc_controller_node.cpp   # C++ 版ノードの結合テスト
-    ├── test_golden_equivalence.cpp    # Python 版との等価性テスト
-    ├── golden/generate_golden.py      # Python 版から golden データを作るスクリプト
-    ├── data/golden/                   # golden データ（JSON）
     └── test_v2x_vehicle_tracker.py    # Python 版の pytest（CMake には登録していない）
 ```
 
@@ -419,71 +416,12 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc_solver` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats` の単体テスト。既知の問題は `KnownIssue_` で始まるテストで現在の挙動を固定している |
 | `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを確かめる |
-| `test_golden_equivalence` | Python 版との等価性テスト（次節） |
 
-### Python 版との等価性（golden）
+### Python 版との等価性（移植時）
 
-Python 版から golden データを作り、C++ 版に同じ入力を同じ順で与えて出力を比べる。
+移植時には、Python 版から作った golden データ（各周期の参照パス、QP、解、指令、ログ）と C++ 版の出力を比べるテスト（`test_golden_equivalence`）で、8 シナリオすべてで一致することを確かめた。許容誤差 0 での差は、指令が最大 2.4e-7（メッセージのフィールドが float32 のため）、QP の l / u が最大 4.4e-16、解が最大 1.9e-12 だった。
 
-```txt
-test/golden/generate_golden.py（Python）
-  ├─ MPCController を動かす（時計・Rate.sleep()・publish だけ差し替える）
-  ├─ 簡単な車両モデルで次の周期の odometry を作る
-  └─ 各周期の入力と出力を記録する
-       入力：odometry、停止要求、パラメータ変更、V2X
-       出力：参照パス、QP（P, A, q, l, u）、解、指令、print() の出力、V2X の警告
-           │
-           ▼
-test/data/golden/*.json
-           │
-           ▼
-test/test_golden_equivalence.cpp（gtest）
-  └─ 同じ入力を MpcController に与え、上の出力を比べる（メッセージは数値を除いた文言）
-```
-
-| golden データ | 確かめること |
-|---|---|
-| `citycircuit_basic.json`（110 周期、約 0.29 MB） | 通常の走行（参照パス、QP、解、指令）と、100 周期目の参照パスの作り直し |
-| `map.json` | 地図の前処理（穴埋め）と `line_aa` |
-
-許容誤差は、参照パス 1e-9、QP 1e-6、解と指令 1e-3。許容誤差 0 で比べると、参照パス・QP・解は一致し、指令だけが最大 2.4e-7 ずれる（メッセージのフィールドが float32 のため）。
-
-`generate_golden.py` には、上に加えて次の 7 シナリオがある。データは大きさを抑えるため commit していないが、`--all` で作り直してテストできる（下の手順）。移植時にはこの 8 シナリオすべてで一致を確かめており、許容誤差 0 での差は QP の l / u が最大 4.4e-16、解が最大 1.9e-12 だった。
-
-| シナリオ | 確かめること |
-|---|---|
-| `citycircuit_stop_request`（200 周期） | 停止要求後の減速と、0.5 m/s 未満で 0 |
-| `citycircuit_avoidance`（130 周期） | 障害物ありの経路制約、解けない周期 |
-| `citycircuit_v2x_anomaly`（60 周期） | V2X の位置の跳び、速度上限超えの警告とリセット |
-| `citycircuit_tuning`（90 周期） | 実行中の `v_max`・重み・ゲインなどの変更と、その後の停止要求 |
-| `citycircuit_infeasible`（70 周期） | QP が infeasible のとき前回の解を使う |
-| `citycircuit_open_path_end` | 周回しない経路の終端で Python 版が `ValueError` で止まる周期に、C++ 版も例外を投げる |
-| `kashiwanoha_basic`（60 周期） | 毎周期の安全マージンの緩和と解き直し |
-
-シナリオは `generate_golden.py` の `SCENARIOS` に、`avoidance`・`stop_cycle`・`tuning_cycle`・`v2x_anomaly`・`lateral_shift`・`config_overrides` のキーで追加できる。commit するのは `COMMITTED_SCENARIOS` に挙げたものだけ。`test_golden_equivalence` は golden のディレクトリにある JSON（`map.json` 以外）をすべてシナリオとして読む。
-
-確かめていないもの：解けない状態が 20 周期以上続いてから回復したときのメッセージ（`Problem solved after … infeasible iterations`、`No control signal computed!`）。
-
-golden データの作り直し（autoware コンテナ内、`make autoware-build` の後）：
-
-```bash
-source /opt/ros/humble/setup.bash
-source /autoware/install/setup.bash
-source /aichallenge/workspace/install/setup.bash
-PKG=/aichallenge/workspace/src/aichallenge_submit/multi_purpose_mpc_ros
-"$(ros2 pkg prefix multi_purpose_mpc_ros)/.venv/bin/python3" \
-  "$PKG/test/golden/generate_golden.py" --output "$PKG/test/data/golden"
-```
-
-全シナリオでのテスト（commit していないシナリオを含む。データは別のディレクトリに作り、`MPC_GOLDEN_DIR` で指定する）：
-
-```bash
-"$(ros2 pkg prefix multi_purpose_mpc_ros)/.venv/bin/python3" \
-  "$PKG/test/golden/generate_golden.py" --all --output /tmp/mpc_golden_all
-cd /aichallenge/workspace
-MPC_GOLDEN_DIR=/tmp/mpc_golden_all colcon test --packages-select multi_purpose_mpc_ros \
-  --ctest-args -R test_golden_equivalence --event-handlers console_direct+
-```
+その後、既知の問題の修正で C++ 版の挙動が Python 版と変わるため、このテストと golden データ、生成スクリプト（`test/golden/generate_golden.py`）は削除した。必要なら #375 をマージした dev の commit（af2fc04）から取り出せる。
 
 ## 既知の問題
 

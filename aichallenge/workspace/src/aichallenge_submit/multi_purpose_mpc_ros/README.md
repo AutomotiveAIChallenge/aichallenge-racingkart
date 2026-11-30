@@ -81,11 +81,9 @@ colcon test --packages-select multi_purpose_mpc_ros --ctest-args -R test_geometr
 | テスト | 内容 |
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc_solver` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats` の単体テスト |
-| `test_golden_equivalence` | Python 版から作った golden データ（`test/data/golden/`）との等価性テスト |
 | `test_mpc_controller_node` | ノードの結合テスト（ROS 2 を起動し、`/control/command/control_cmd` が出ることを確かめる） |
 
 - `KnownIssue_` で始まるテストは、Python 版から引き継いだ既知の問題の現在の挙動を固定しています。問題を直すときは、テストも一緒に書き換えます。
-- golden データは 1 シナリオだけ commit しています。作り直し方と、ほかのシナリオも含めた全シナリオでのテスト（`generate_golden.py --all` と環境変数 `MPC_GOLDEN_DIR`）は [docs/spec/mpc-controller.md](../../../../../docs/spec/mpc-controller.md) の「Python 版との等価性（golden）」を参照。
 - `test/test_v2x_vehicle_tracker.py`（Python 版の pytest）は CMake に登録しておらず、`colcon test` では実行されません。
 
 ## design
