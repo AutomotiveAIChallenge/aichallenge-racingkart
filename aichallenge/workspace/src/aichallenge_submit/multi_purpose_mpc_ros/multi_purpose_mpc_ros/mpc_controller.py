@@ -45,7 +45,7 @@ from multi_purpose_mpc_ros.core.utils import kmh_to_m_per_sec
 
 # Project
 from multi_purpose_mpc_ros.common import convert_to_namedtuple, file_exists
-from multi_purpose_mpc_ros.exexution_stats import ExecutionStats
+from multi_purpose_mpc_ros.execution_stats import ExecutionStats
 
 
 CYAN = ColorRGBA(r=0.0, g=156.0 / 255.0, b=209.0 / 255.0, a=1.0)

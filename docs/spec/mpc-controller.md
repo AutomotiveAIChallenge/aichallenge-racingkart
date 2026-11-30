@@ -35,7 +35,7 @@ multi_purpose_mpc_ros/
 ├── multi_purpose_mpc_ros/
 │   ├── mpc_controller.py     # ROS 2 ノード（MPCController）
 │   ├── v2x_vehicle_tracker.py   # V2X 他車両の速度推定と等速予測（rclpy 非依存）
-│   ├── exexution_stats.py    # 制御周期と処理時間の計測（use_stats=true で出力）
+│   ├── execution_stats.py    # 制御周期と処理時間の計測（use_stats=true で出力）
 │   ├── common.py             # 引数解析、dict→namedtuple 変換
 │   └── core/
 │       ├── MPC.py            # QP の構築と求解（MPC）
