@@ -1,10 +1,28 @@
-cmake_minimum_required(VERSION 3.5.0)
+cmake_minimum_required(VERSION 3.14)
 project(multi_purpose_mpc_ros)
 
-include(GNUInstallDirs)
-find_package(ament_cmake_auto REQUIRED)
-ament_auto_find_build_dependencies()
+find_package(autoware_cmake REQUIRED)
+autoware_package()
+# osqp_vendor provides the osqp package.
+find_package(osqp REQUIRED)
 
+include(GNUInstallDirs)
+
+# C++ core logic (independent of rclcpp::Node)
+ament_auto_add_library(${PROJECT_NAME} SHARED
+  src/geometry.cpp
+  src/mpc_controller.cpp
+  src/mpc_solver.cpp
+  src/occupancy_grid_map.cpp
+  src/osqp_solver.cpp
+  src/path_constraints.cpp
+  src/reference_path.cpp
+  src/spatial_bicycle_model.cpp
+  src/v2x_vehicle_tracker.cpp
+)
+target_link_libraries(${PROJECT_NAME} osqp::osqp)
+
+# Python implementation
 ament_python_install_package(${PROJECT_NAME}
   SCRIPTS_DESTINATION lib/${PROJECT_NAME}
 )

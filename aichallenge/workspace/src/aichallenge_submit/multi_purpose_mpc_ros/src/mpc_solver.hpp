@@ -1,0 +1,89 @@
+#ifndef MPC_SOLVER_HPP_
+#define MPC_SOLVER_HPP_
+
+#include "geometry.hpp"
+#include "occupancy_grid_map.hpp"
+#include "osqp_solver.hpp"
+#include "reference_path.hpp"
+#include "spatial_bicycle_model.hpp"
+
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace multi_purpose_mpc_ros
+{
+
+struct MpcSolverParams
+{
+  int horizon{20};                    // N [waypoints]
+  std::array<double, n_states> q{};   // state weights [e_y, e_psi, t]
+  std::array<double, n_inputs> r{};   // input weights [v, kappa]
+  std::array<double, n_states> qn{};  // terminal state weights
+  double v_max{0.0};                  // upper bound of v [m/s]
+  double kappa_max{0.0};              // tan(delta_max) / wheel_base [1/m]
+  double ay_max{0.0};                 // lateral acceleration limit [m/s^2]
+  double max_steering_rate{0.0};      // [rad/s], already divided by the steering gain
+  int wp_id_offset{0};                // waypoints skipped to compensate the delay
+  bool use_obstacle_avoidance{false};
+  bool use_max_kappa_pred{true};
+  double wheel_base{0.0};     // [m]
+  double vehicle_width{0.0};  // [m]
+  double ts{0.0};             // control period [s]
+};
+
+struct MpcSolverResult
+{
+  double v{0.0};         // velocity command [m/s]
+  double steering{0.0};  // steering tire angle [rad]
+  bool solved{false};    // false when the previous solution is reused
+  // Predicted (x, y) of the latest successful solve. Kept after a failure, as in Python.
+  std::optional<std::vector<Point2d>> prediction;
+  // Messages printed by the Python implementation.
+  std::vector<std::string> info_messages;
+  std::vector<std::string> warn_messages;
+  // The last QP set up in this cycle and its solution (for diagnosis and the equivalence tests).
+  int setup_count{0};
+  QpProblem problem;
+  QpSolution solution;
+};
+
+// Spatial LTV MPC (MPC class in Python).
+class MpcSolver
+{
+public:
+  explicit MpcSolver(const MpcSolverParams & params);
+
+  // Computes the control for the current vehicle state. Updates wp_id / spatial_state of the
+  // state, the dynamic bounds of the path (obstacle avoidance) or the simple bounds table when the
+  // safety margin is relaxed, as the Python implementation does.
+  MpcSolverResult solve(ReferencePath & path, const OccupancyGridMap & map, VehicleState & state);
+
+  const MpcSolverParams & params() const { return params_; }
+  // Parameters that can be changed at run time (v_max, ay_max, wp_id_offset, q, r, qn).
+  void set_params(const MpcSolverParams & params) { params_ = params; }
+
+private:
+  QpProblem build_problem(
+    ReferencePath & path, const OccupancyGridMap & map, VehicleState & state, int horizon,
+    double safety_margin, MpcSolverResult & result) const;
+  PathBounds compute_path_bounds(
+    ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, int horizon,
+    double safety_margin, MpcSolverResult & result) const;
+  void apply_solution(
+    const ReferencePath & path, const VehicleState & state, int horizon,
+    const QpSolution & solution, MpcSolverResult & result);
+  void apply_previous_control(MpcSolverResult & result);
+
+  MpcSolverParams params_;
+  std::vector<double> current_control_;  // [v_0, delta_0, v_1, delta_1, ...]
+  double previous_steering_{0.0};
+  int infeasibility_counter_{0};
+  int last_solved_wp_id_{0};
+  std::optional<std::vector<Point2d>> current_prediction_;
+};
+
+}  // namespace multi_purpose_mpc_ros
+
+#endif  // MPC_SOLVER_HPP_
