@@ -23,14 +23,6 @@ double kmh_to_m_per_sec(const double kmh)
   return kmh / 3.6;
 }
 
-double numpy_clip(const double v, const double lo, const double hi)
-{
-  if (std::isnan(v) || std::isnan(lo) || std::isnan(hi)) {
-    return std::numeric_limits<double>::quiet_NaN();
-  }
-  return std::min(std::max(v, lo), hi);
-}
-
 MpcSolverParams create_solver_params(const MpcControllerConfig & config)
 {
   const double delta_max = config.delta_max_deg * (pi / 180.0);
@@ -208,10 +200,10 @@ ControlResult MpcController::run(
     const double last_v_cmd = last_u_[0];
     speed = (last_v_cmd < stop_velocity_threshold)
               ? 0.0
-              : numpy_clip(last_v_cmd + config_.a_min * dt, 0.0, decel_v_max_);
+              : std::clamp(last_v_cmd + config_.a_min * dt, 0.0, decel_v_max_);
   }
 
-  double acc = numpy_clip(velocity_feedback_gain * (speed - v), config_.a_min, config_.a_max);
+  double acc = std::clamp(velocity_feedback_gain * (speed - v), config_.a_min, config_.a_max);
   acc = last_acc_ + (acc - last_acc_) * config_.accel_low_pass_gain;
   steering = last_u_[1] + (steering - last_u_[1]) * config_.steer_low_pass_gain;
   last_acc_ = acc;
@@ -223,8 +215,8 @@ ControlResult MpcController::run(
   result.command =
     create_command(stamp, speed, steering * config_.steering_tire_angle_gain_var, acc);
 
-  const double marker_period = std::floor(config_.control_rate / 4);
-  if (result.solver.prediction && python_mod(loop_, marker_period) == 0.0) {
+  const int marker_period = static_cast<int>(config_.control_rate / 4);
+  if (result.solver.prediction && marker_period > 0 && loop_ % marker_period == 0) {
     result.prediction_marker = create_prediction_marker(*result.solver.prediction);
   }
   const std::vector<LogMessage> & solver_logs = result.solver.log_messages;

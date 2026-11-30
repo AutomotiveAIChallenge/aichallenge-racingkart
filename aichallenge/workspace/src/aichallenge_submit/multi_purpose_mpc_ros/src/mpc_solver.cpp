@@ -16,22 +16,7 @@ namespace
 constexpr double inf = std::numeric_limits<double>::infinity();
 constexpr int n_relaxation_steps = 5;
 
-// np.clip for a scalar (NaN propagates like numpy.minimum / numpy.maximum).
-double numpy_clip(const double v, const double lo, const double hi)
-{
-  if (std::isnan(v) || std::isnan(lo) || std::isnan(hi)) {
-    return std::numeric_limits<double>::quiet_NaN();
-  }
-  return std::min(std::max(v, lo), hi);
-}
-
-// Python's built-in min(a, b): returns a unless b < a.
-double python_min(const double a, const double b)
-{
-  return (b < a) ? b : a;
-}
-
-// np.all() over the curvature inputs: all of them are non-zero.
+// All the curvature inputs of the solution are non-zero.
 bool all_curvatures_nonzero(const QpSolution & solution, const int horizon)
 {
   if (!solution.has_solution) {
@@ -46,10 +31,9 @@ bool all_curvatures_nonzero(const QpSolution & solution, const int horizon)
   return true;
 }
 
-std::string to_python_float_string(const double v)
+std::string format_double(const double v)
 {
   std::ostringstream ss;
-  ss.precision(17);
   ss << v;
   return ss.str();
 }
@@ -70,8 +54,8 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
   }
 
   const int rows = path.simple_path_constraints_rows();
-  const int ref_wp_id = static_cast<int>(python_mod(state.wp_id + 1, rows));
-  // The row is modified in place when the safety margin is relaxed (a numpy view in Python).
+  const int ref_wp_id = positive_mod(state.wp_id + 1, rows);
+  // The row is modified in place when the safety margin is relaxed.
   PathBounds & row = path.simple_path_constraints(ref_wp_id);
   const double model_margin = safety_margin(params_.vehicle_width);
   if (model_margin != margin) {
@@ -128,7 +112,7 @@ QpBuildResult MpcSolver::build_problem(
     const double dy = next.y - current.y;
     const double delta_s = std::pow(dx * dx + dy * dy, 0.5);
     const double kappa_ref = current.kappa;
-    const double v_ref = numpy_clip(current.v_ref, 0.0, params_.v_max);
+    const double v_ref = std::clamp(current.v_ref, 0.0, params_.v_max);
 
     const LinearizedModel lin = linearize(v_ref, kappa_ref, delta_s);
     for (int r = 0; r < n_states; ++r) {
@@ -148,17 +132,12 @@ QpBuildResult MpcSolver::build_problem(
     double kappa_abs = std::abs(kappa_pred[static_cast<std::size_t>(n)]);
     if (params_.use_max_kappa_pred) {
       for (std::size_t i = static_cast<std::size_t>(n); i < kappa_pred.size(); ++i) {
-        const double k = std::abs(kappa_pred[i]);
-        if (std::isnan(k) || std::isnan(kappa_abs)) {
-          kappa_abs = std::numeric_limits<double>::quiet_NaN();
-        } else if (k > kappa_abs) {
-          kappa_abs = k;
-        }
+        kappa_abs = std::max(kappa_abs, std::abs(kappa_pred[i]));
       }
     }
     const double vmax_dyn = std::sqrt(params_.ay_max / (std::abs(kappa_abs) + 1e-12));
     double & umax_v = umax_dyn[static_cast<std::size_t>(n_inputs * n)];
-    umax_v = python_min(vmax_dyn, umax_v);
+    umax_v = std::min(vmax_dyn, umax_v);
   }
 
   PathConstraintsResult path_bounds = compute_path_bounds(path, map, state, horizon, margin);
@@ -271,7 +250,7 @@ MpcSolverResult MpcSolver::solve(
         if (last_solved_wp_id_ != state.wp_id) {
           result.log_messages.push_back(
             {LogMessageKind::SafetyMarginRelaxed,
-             "Relaxed safety margin by " + to_python_float_string(relaxed) + " (" +
+             "Relaxed safety margin by " + format_double(relaxed) + " (" +
                std::to_string(n_relaxation_steps - i) + "/5) to solve the problem"});
         }
         break;
@@ -315,7 +294,7 @@ AppliedSolution MpcSolver::apply_solution(
   const double max_delta_change = params_.max_steering_rate * params_.ts;
   AppliedSolution applied;
   applied.command.v = control[0];
-  applied.command.steering = numpy_clip(
+  applied.command.steering = std::clamp(
     control[1], previous_steering_ - max_delta_change, previous_steering_ + max_delta_change);
   previous_steering_ = applied.command.steering;
   current_control_ = std::move(control);

@@ -7,7 +7,7 @@ namespace multi_purpose_mpc_ros
 {
 namespace
 {
-std::string to_python_float_string(const double v)
+std::string format_double(const double v)
 {
   std::ostringstream ss;
   ss << v;
@@ -44,7 +44,7 @@ std::vector<LogMessage> V2xVehicleTracker::update(
         log_messages.push_back(
           {LogMessageKind::V2xPositionJump,
            "V2X: position jump for vehicle '" + id + "' (>" +
-             to_python_float_string(position_jump_threshold_) + " m) — velocity reset"});
+             format_double(position_jump_threshold_) + " m) — velocity reset"});
       }
     }
 
@@ -63,7 +63,7 @@ std::vector<LogMessage> V2xVehicleTracker::update(
           log_messages.push_back(
             {LogMessageKind::V2xVelocityTooHigh,
              "V2X: velocity for vehicle '" + id + "' exceeds " +
-               to_python_float_string(v_max_safety_) + " m/s — clamped to zero"});
+               format_double(v_max_safety_) + " m/s — clamped to zero"});
         } else {
           velocity = Velocity{vx, vy};
         }

@@ -50,7 +50,7 @@ multi_purpose_mpc_ros/
 │   ├── spatial_bicycle_model.{hpp,cpp}  # 空間ベースのバイシクルモデル（コア）
 │   ├── occupancy_grid_map.{hpp,cpp}   # OGM の前処理と障害物の描き込み（コア）
 │   ├── v2x_vehicle_tracker.{hpp,cpp}  # V2X 他車両の速度推定と等速予測（コア）
-│   └── geometry.{hpp,cpp}             # line_aa の移植、角度、numpy と同じ順の和（コア）
+│   └── geometry.{hpp,cpp}             # line_aa の移植、角度の正規化（コア）
 ├── multi_purpose_mpc_ros/    # Python 版
 │   ├── mpc_controller.py     # ROS 2 ノード（MPCController）
 │   ├── v2x_vehicle_tracker.py   # V2X 他車両の速度推定と等速予測（rclpy 非依存）
@@ -162,7 +162,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
   ├─ ReferencePath              waypoint・走行可能幅・障害物なしの経路制約
   ├─ OccupancyGridMap           2 値化・穴埋め・障害物の描き込み
   └─ V2xVehicleTracker          V2X 他車両の速度推定と等速予測
-  geometry                      line_aa の移植・角度の正規化・numpy と同じ順の和（共通）
+  geometry                      line_aa の移植・角度の正規化（共通）
 ```
 
 - ファイルはすべて `src/` にある。外部に公開しないので、ヘッダも `src/` に置いている。
@@ -185,7 +185,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
 | `OccupancyGridMap` | コア | PGM の画素の 2 値化と小さな穴埋め、座標変換、円形障害物の描き込みとリセット | `Map` |
 | `V2xVehicleTracker` | コア | 車両ごとの直近 2 サンプルから速度を推定し、等速で予測する。警告は戻り値で返す | `V2XVehicleTracker` |
 | `osqp_solver` | コア | scipy と同じ形の CSC 行列（0 を落とし、行番号を昇順）を作り、OSQP を既定の設定で解く | `osqp.OSQP()` |
-| `geometry` | コア | `skimage.draw.line_aa` の移植、`np.mod` と同じ角度の正規化、numpy と同じ順の和（平均の計算用） | skimage、numpy |
+| `geometry` | コア | `skimage.draw.line_aa` の移植、角度の正規化、正の剰余 | skimage、numpy |
 
 ## 処理の流れ（C++ 版）
 

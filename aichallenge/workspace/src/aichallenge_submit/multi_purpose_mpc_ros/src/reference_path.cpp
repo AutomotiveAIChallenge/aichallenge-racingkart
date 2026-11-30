@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -58,8 +59,10 @@ std::vector<Point2d> resample_and_smooth(
   std::vector<Point2d> smoothed;
   const std::size_t window = 2 * sd + 1;
   for (std::size_t id = sd; id + sd < rx.size(); ++id) {
-    const double mx = numpy_sum(&rx[id - sd], window) / static_cast<double>(window);
-    const double my = numpy_sum(&ry[id - sd], window) / static_cast<double>(window);
+    const auto begin = static_cast<std::ptrdiff_t>(id - sd);
+    const auto end = begin + static_cast<std::ptrdiff_t>(window);
+    const double mx = std::accumulate(rx.begin() + begin, rx.begin() + end, 0.0) / window;
+    const double my = std::accumulate(ry.begin() + begin, ry.begin() + end, 0.0) / window;
     smoothed.push_back(Point2d{mx, my});
   }
   return smoothed;
@@ -229,7 +232,7 @@ const Waypoint & ReferencePath::get_waypoint(int wp_id) const
 {
   const int n = size();
   if (wp_id >= n) {
-    wp_id = params_.circular ? static_cast<int>(python_mod(wp_id, n)) : n - 1;
+    wp_id = params_.circular ? positive_mod(wp_id, n) : n - 1;
   }
   if (wp_id < 0) {
     // Negative indices count from the end, as Python lists do.
