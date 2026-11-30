@@ -59,6 +59,12 @@ if(BUILD_TESTING)
     target_link_libraries(test_${name} ${PROJECT_NAME}_ros)
   endforeach()
 
+  # Integration test of the node (starts ROS 2 in an isolated domain)
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_mpc_controller_node test/test_mpc_controller_node.cpp)
+  target_include_directories(test_mpc_controller_node PRIVATE src)
+  target_link_libraries(test_mpc_controller_node ${PROJECT_NAME}_ros)
+
   ament_auto_add_gtest(test_golden_equivalence test/test_golden_equivalence.cpp)
   target_compile_definitions(test_golden_equivalence PRIVATE
     MPC_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

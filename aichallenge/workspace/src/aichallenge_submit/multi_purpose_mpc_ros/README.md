@@ -32,7 +32,7 @@ launch から起動するときは `control/mpc.launch.xml` の `use_cpp_mpc:=tr
 
 ## test
 
-C++ 版のテスト（gtest）を autoware コンテナ内で実行します。ROS は起動しません。
+C++ 版のテスト（gtest）を autoware コンテナ内で実行します。ROS 2 を起動するのは `test_mpc_controller_node` だけです。
 
 ```bash
 cd /aichallenge/workspace
@@ -59,6 +59,7 @@ colcon test --packages-select multi_purpose_mpc_ros --ctest-args -R test_geometr
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc_solver` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats` の単体テスト |
 | `test_golden_equivalence` | Python 版から作った golden データ（`test/data/golden/`）との等価性テスト |
+| `test_mpc_controller_node` | ノードの結合テスト（ROS 2 を起動し、`/control/command/control_cmd` が出ることを確かめる） |
 
 - `KnownIssue_` で始まるテストは、Python 版から引き継いだ既知の問題の現在の挙動を固定しています。問題を直すときは、テストも一緒に書き換えます。
 - golden データの作り直し方は [docs/spec/mpc-controller-cpp.md](../../../../../docs/spec/mpc-controller-cpp.md) の「等価性の確認」を参照。

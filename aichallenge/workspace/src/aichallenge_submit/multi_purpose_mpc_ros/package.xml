@@ -26,6 +26,8 @@
   <depend>yaml_cpp_vendor</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_cmake_ros</test_depend>
+  <test_depend>simple_trajectory_generator</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
