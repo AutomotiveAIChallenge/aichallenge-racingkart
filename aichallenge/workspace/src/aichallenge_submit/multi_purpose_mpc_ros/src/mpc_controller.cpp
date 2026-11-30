@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <utility>
 
 namespace multi_purpose_mpc_ros
@@ -80,11 +81,11 @@ autoware_auto_control_msgs::msg::AckermannControlCommand create_command(
 }
 
 visualization_msgs::msg::MarkerArray create_prediction_marker(
-  const std::vector<Point2d> & prediction)
+  const std::vector<Point2d> & prediction, const std::string & frame_id)
 {
   visualization_msgs::msg::MarkerArray markers;
   visualization_msgs::msg::Marker base;
-  base.header.frame_id = "map";
+  base.header.frame_id = frame_id;
   base.ns = "mpc_pred";
   base.type = visualization_msgs::msg::Marker::SPHERE;
   base.action = visualization_msgs::msg::Marker::ADD;
@@ -146,17 +147,19 @@ std::optional<MpcController> MpcController::create(
   if (!path) {
     return std::nullopt;
   }
-  MpcController controller(config, std::move(map), std::move(*path), stamp);
+  MpcController controller(
+    config, std::move(map), std::move(*path), trajectory.header.frame_id, stamp);
   controller.set_vehicle_pose(to_pose(odometry));
   return controller;
 }
 
 MpcController::MpcController(
   const MpcControllerConfig & config, OccupancyGridMap map, ReferencePath path,
-  const rclcpp::Time & stamp)
+  std::string frame_id, const rclcpp::Time & stamp)
 : config_(config),
   map_(std::move(map)),
   path_(std::move(path)),
+  frame_id_(std::move(frame_id)),
   solver_(create_solver_params(config)),
   v2x_tracker_(config.v_max_safety, config.position_jump_threshold),
   v2x_t_samples_(create_v2x_t_samples(config)),
@@ -217,7 +220,7 @@ ControlResult MpcController::run(
 
   const int marker_period = static_cast<int>(config_.control_rate / 4);
   if (result.solver.prediction && marker_period > 0 && loop_ % marker_period == 0) {
-    result.prediction_marker = create_prediction_marker(*result.solver.prediction);
+    result.prediction_marker = create_prediction_marker(*result.solver.prediction, frame_id_);
   }
   const std::vector<LogMessage> & solver_logs = result.solver.log_messages;
   result.log_messages.insert(result.log_messages.end(), solver_logs.begin(), solver_logs.end());
@@ -245,6 +248,7 @@ PathRebuildResult MpcController::rebuild_reference_path(
     path->update_simple_path_constraints(config_.horizon, safety_margin(config_.vehicle_width));
   }
   path_ = std::move(*path);
+  frame_id_ = trajectory.header.frame_id;
   set_vehicle_pose(state_.pose);
   return {true, std::nullopt};
 }
@@ -343,7 +347,7 @@ visualization_msgs::msg::MarkerArray MpcController::create_reference_path_marker
 {
   visualization_msgs::msg::MarkerArray markers;
   visualization_msgs::msg::Marker base;
-  base.header.frame_id = "map";
+  base.header.frame_id = frame_id_;
   base.ns = "ref_path";
   base.type = visualization_msgs::msg::Marker::LINE_STRIP;
   base.action = visualization_msgs::msg::Marker::ADD;

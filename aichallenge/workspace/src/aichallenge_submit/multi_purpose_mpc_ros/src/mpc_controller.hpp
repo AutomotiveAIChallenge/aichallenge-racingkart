@@ -18,6 +18,7 @@
 
 #include <array>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace multi_purpose_mpc_ros
@@ -111,12 +112,13 @@ public:
 
   void update_tuning(const TuningUpdate & update);
 
+  // Reference path marker in the frame of the trajectory.
   visualization_msgs::msg::MarkerArray create_reference_path_marker() const;
 
 private:
   MpcController(
     const MpcControllerConfig & config, OccupancyGridMap map, ReferencePath path,
-    const rclcpp::Time & stamp);
+    std::string frame_id, const rclcpp::Time & stamp);
 
   // Rebuilds the reference path from the latest trajectory. Returns false with a log message
   // when the reference path cannot be built.
@@ -129,6 +131,8 @@ private:
   MpcControllerConfig config_;
   OccupancyGridMap map_;
   ReferencePath path_;
+  // Frame of the trajectory the reference path is built from, used for the markers.
+  std::string frame_id_;
   VehicleState state_;
   MpcSolver solver_;
   V2xVehicleTracker v2x_tracker_;

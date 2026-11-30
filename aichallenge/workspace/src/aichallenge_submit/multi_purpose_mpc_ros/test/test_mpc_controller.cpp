@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace multi_purpose_mpc_ros
 {
@@ -170,6 +171,31 @@ TEST(MpcController, PredictionMarkerIsCreatedEveryTenCycles)
 
     EXPECT_EQ(actual.prediction_marker.has_value(), cycle == marker_interval) << "cycle " << cycle;
   }
+}
+
+TEST(MpcController, MarkersUseFrameOfTrajectory)
+{
+  // The prediction marker is created at the 10th cycle.
+  const std::string trajectory_frame = "odom";
+  auto trajectory = make_straight_trajectory(cruise_velocity);
+  trajectory.header.frame_id = trajectory_frame;
+  const auto odometry = make_odometry(vehicle_x, path_y, vehicle_yaw, cruise_velocity);
+  auto controller = MpcController::create(
+    make_default_config(), make_open_map(), trajectory, odometry, rclcpp::Time(0));
+  ASSERT_TRUE(controller.has_value());
+  const int marker_interval = 10;
+  ControlResult result;
+
+  for (int cycle = 1; cycle <= marker_interval; ++cycle) {
+    result = controller->run(odometry, trajectory, rclcpp::Time(cycle * control_period_ns), true);
+  }
+  const auto reference_path_marker = controller->create_reference_path_marker();
+
+  ASSERT_TRUE(result.prediction_marker.has_value());
+  ASSERT_FALSE(result.prediction_marker->markers.empty());
+  EXPECT_EQ(result.prediction_marker->markers.front().header.frame_id, trajectory_frame);
+  ASSERT_FALSE(reference_path_marker.markers.empty());
+  EXPECT_EQ(reference_path_marker.markers.front().header.frame_id, trajectory_frame);
 }
 
 TEST(MpcController, ReferencePathIsRebuiltEveryHundredCycles)

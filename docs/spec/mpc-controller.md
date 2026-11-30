@@ -404,7 +404,6 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | パラメータ | config.yaml を yaml-cpp で読む | `*.param.yaml` と schema |
 | トピック名 | Python 版と同じ絶対名 | `~/input/…` と remap |
 | 入力の受け取り | 通常の受信コールバック | polling subscriber（`take()`） |
-| マーカーの frame_id | Python 版と同じ `"map"` | 入力から取る |
 | 関数の長さ | Python 版と 1 対 1（`MpcSolver::build_problem` が 143 行） | 40 行未満が目安 |
 | copyright 行 | 書かない | cpplint が要求 |
 
