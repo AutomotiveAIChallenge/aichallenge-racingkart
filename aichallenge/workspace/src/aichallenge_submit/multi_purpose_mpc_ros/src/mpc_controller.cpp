@@ -155,7 +155,7 @@ std::optional<MpcController> MpcController::create(
     return std::nullopt;
   }
   MpcController controller(config, std::move(map), std::move(*path), stamp);
-  update_vehicle_state(controller.path_, to_pose(odometry), controller.state_);
+  controller.set_vehicle_pose(to_pose(odometry));
   return controller;
 }
 
@@ -187,14 +187,18 @@ ControlResult MpcController::run(
   ++loop_;
 
   if (loop_ % path_rebuild_interval == 0) {
-    rebuild_reference_path(trajectory, result);
+    PathRebuildResult rebuild = rebuild_reference_path(trajectory);
+    result.path_rebuilt = rebuild.rebuilt;
+    if (rebuild.log_message) {
+      result.log_messages.push_back(std::move(*rebuild.log_message));
+    }
   }
   if (config_.use_obstacle_avoidance && obstacles_updated_) {
     redraw_obstacles();
   }
 
   const double v = odometry.twist.twist.linear.x;
-  update_vehicle_state(path_, to_pose(odometry), state_);
+  set_vehicle_pose(to_pose(odometry));
   result.solver = solver_.solve(path_, map_, state_);
   double speed = result.solver.v;
   double steering = result.solver.steering;
@@ -228,8 +232,8 @@ ControlResult MpcController::run(
   return result;
 }
 
-void MpcController::rebuild_reference_path(
-  const autoware_auto_planning_msgs::msg::Trajectory & trajectory, ControlResult & result)
+PathRebuildResult MpcController::rebuild_reference_path(
+  const autoware_auto_planning_msgs::msg::Trajectory & trajectory)
 {
   if (config_.use_obstacle_avoidance) {
     // Build the static corridor on the map without obstacles. The obstacles are drawn again
@@ -240,17 +244,25 @@ void MpcController::rebuild_reference_path(
   std::optional<ReferencePath> path =
     create_reference_path(map_, trajectory, config_.reference_path);
   if (!path) {
-    result.log_messages.push_back(
-      {LogMessageKind::PathRebuildFailed,
-       "failed to rebuild the reference path from the trajectory"});
-    return;
+    return {
+      false, LogMessage{
+               LogMessageKind::PathRebuildFailed,
+               "failed to rebuild the reference path from the trajectory"}};
   }
   if (!config_.use_obstacle_avoidance) {
     path->update_simple_path_constraints(config_.horizon, safety_margin(config_.vehicle_width));
   }
   path_ = std::move(*path);
-  update_vehicle_state(path_, state_.pose, state_);
-  result.path_rebuilt = true;
+  set_vehicle_pose(state_.pose);
+  return {true, std::nullopt};
+}
+
+void MpcController::set_vehicle_pose(const Pose2d & pose)
+{
+  const PathPosition position = locate_on_path(path_, pose);
+  state_.pose = pose;
+  state_.wp_id = position.wp_id;
+  state_.s = position.s;
 }
 
 void MpcController::redraw_obstacles()

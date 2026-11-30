@@ -57,7 +57,10 @@ struct Fixture
   explicit Fixture(const Pose2d & pose)
   {
     path.update_simple_path_constraints(horizon, safety_margin(vehicle_width));
-    update_vehicle_state(path, pose, state);
+    const PathPosition position = locate_on_path(path, pose);
+    state.pose = pose;
+    state.wp_id = position.wp_id;
+    state.s = position.s;
   }
 };
 

@@ -121,19 +121,18 @@ TEST(SpatialBicycleModel, SafetyMarginIsWidthDividedBySqrtTwo)
   EXPECT_NEAR(actual, expected, 1e-15);
 }
 
-TEST(SpatialBicycleModel, VehicleStateUsesClosestWaypointAndItsDistance)
+TEST(SpatialBicycleModel, PathPositionIsClosestWaypointAndItsDistance)
 {
   // (5.2, 10.3) is closest to waypoint 4 (x = 5.0), which is 4 x 0.5 m from the first one.
   const ReferencePath path = *make_straight_path(make_open_map());
   const Pose2d pose_near_waypoint_4{5.2, path_y + 0.3, 0.0};
-  VehicleState state;
   const int expected_wp_id = 4;
   const double expected_s = 2.0;
 
-  update_vehicle_state(path, pose_near_waypoint_4, state);
+  const PathPosition position = locate_on_path(path, pose_near_waypoint_4);
 
-  EXPECT_EQ(state.wp_id, expected_wp_id);
-  EXPECT_DOUBLE_EQ(state.s, expected_s);
+  EXPECT_EQ(position.wp_id, expected_wp_id);
+  EXPECT_DOUBLE_EQ(position.s, expected_s);
 }
 
 TEST(SpatialBicycleModel, CurrentWaypointIsNearerOfEnclosingWaypoints)

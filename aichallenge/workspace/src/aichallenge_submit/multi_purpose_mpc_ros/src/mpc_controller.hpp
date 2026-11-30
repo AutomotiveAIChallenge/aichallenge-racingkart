@@ -82,6 +82,12 @@ struct ControlResult
   std::vector<LogMessage> log_messages;
 };
 
+struct PathRebuildResult
+{
+  bool rebuilt{false};
+  std::optional<LogMessage> log_message;
+};
+
 // One control cycle of the MPC (MPCController._control in Python) without ROS dependencies.
 class MpcController
 {
@@ -112,8 +118,11 @@ private:
     const MpcControllerConfig & config, OccupancyGridMap map, ReferencePath path,
     const rclcpp::Time & stamp);
 
-  void rebuild_reference_path(
-    const autoware_auto_planning_msgs::msg::Trajectory & trajectory, ControlResult & result);
+  // Rebuilds the reference path from the latest trajectory. Returns false with a log message
+  // when the reference path cannot be built.
+  PathRebuildResult rebuild_reference_path(
+    const autoware_auto_planning_msgs::msg::Trajectory & trajectory);
+  void set_vehicle_pose(const Pose2d & pose);
   void redraw_obstacles();
   std::vector<Obstacle> filter_obstacles_to_corridor(const std::vector<Obstacle> & obstacles) const;
 

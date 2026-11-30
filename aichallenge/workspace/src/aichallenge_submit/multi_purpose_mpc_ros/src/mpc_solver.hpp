@@ -5,6 +5,7 @@
 #include "log_message.hpp"
 #include "occupancy_grid_map.hpp"
 #include "osqp_solver.hpp"
+#include "path_constraints.hpp"
 #include "reference_path.hpp"
 #include "spatial_bicycle_model.hpp"
 
@@ -48,6 +49,27 @@ struct MpcSolverResult
   QpSolution solution;
 };
 
+// QP of one solve and the log messages found while building it.
+struct QpBuildResult
+{
+  QpProblem problem;
+  std::vector<LogMessage> log_messages;
+};
+
+// Velocity and steering commands of the solver.
+struct SolverCommand
+{
+  double v{0.0};         // [m/s]
+  double steering{0.0};  // [rad]
+};
+
+// First command of a new solution, and the message when it is found after infeasible iterations.
+struct AppliedSolution
+{
+  SolverCommand command;
+  std::optional<LogMessage> recovery_message;
+};
+
 // Spatial LTV MPC (MPC class in Python).
 class MpcSolver
 {
@@ -64,16 +86,18 @@ public:
   void set_params(const MpcSolverParams & params) { params_ = params; }
 
 private:
-  QpProblem build_problem(
+  QpBuildResult build_problem(
     ReferencePath & path, const OccupancyGridMap & map, VehicleState & state, int horizon,
-    double safety_margin, MpcSolverResult & result) const;
-  PathBounds compute_path_bounds(
+    double safety_margin) const;
+  PathConstraintsResult compute_path_bounds(
     ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, int horizon,
-    double safety_margin, MpcSolverResult & result) const;
-  void apply_solution(
+    double safety_margin) const;
+  // Updates the latest solution and returns its first command.
+  AppliedSolution apply_solution(
     const ReferencePath & path, const VehicleState & state, int horizon,
-    const QpSolution & solution, MpcSolverResult & result);
-  void apply_previous_control(MpcSolverResult & result);
+    const QpSolution & solution);
+  // Returns the command of the next step of the latest solution.
+  SolverCommand apply_previous_control();
 
   MpcSolverParams params_;
   std::vector<double> current_control_;  // [v_0, delta_0, v_1, delta_1, ...]

@@ -67,11 +67,12 @@ int find_closest_waypoint(const ReferencePath & path, const double x, const doub
   return closest;
 }
 
-void update_vehicle_state(const ReferencePath & path, const Pose2d & pose, VehicleState & state)
+PathPosition locate_on_path(const ReferencePath & path, const Pose2d & pose)
 {
-  state.pose = pose;
-  state.wp_id = find_closest_waypoint(path, pose.x, pose.y);
-  state.s = path.cumulative_lengths().at(static_cast<std::size_t>(state.wp_id));
+  PathPosition position;
+  position.wp_id = find_closest_waypoint(path, pose.x, pose.y);
+  position.s = path.cumulative_lengths().at(static_cast<std::size_t>(position.wp_id));
+  return position;
 }
 
 int find_current_waypoint(const ReferencePath & path, const double s)

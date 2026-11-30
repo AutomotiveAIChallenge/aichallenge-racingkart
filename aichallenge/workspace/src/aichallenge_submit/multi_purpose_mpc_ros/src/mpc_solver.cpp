@@ -1,7 +1,5 @@
 #include "mpc_solver.hpp"
 
-#include "path_constraints.hpp"
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -62,16 +60,13 @@ MpcSolver::MpcSolver(const MpcSolverParams & params)
 {
 }
 
-PathBounds MpcSolver::compute_path_bounds(
+PathConstraintsResult MpcSolver::compute_path_bounds(
   ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, const int horizon,
-  const double margin, MpcSolverResult & result) const
+  const double margin) const
 {
   if (params_.use_obstacle_avoidance) {
-    PathConstraintsResult constraints = update_path_constraints(
+    return update_path_constraints(
       path, map, state.wp_id + 1, state.pose, horizon, params_.vehicle_width, margin);
-    result.log_messages.insert(
-      result.log_messages.end(), constraints.log_messages.begin(), constraints.log_messages.end());
-    return constraints.bounds;
   }
 
   const int rows = path.simple_path_constraints_rows();
@@ -92,12 +87,12 @@ PathBounds MpcSolver::compute_path_bounds(
       }
     }
   }
-  return row;
+  return {row, {}};
 }
 
-QpProblem MpcSolver::build_problem(
+QpBuildResult MpcSolver::build_problem(
   ReferencePath & path, const OccupancyGridMap & map, VehicleState & state, const int horizon,
-  const double margin, MpcSolverResult & result) const
+  const double margin) const
 {
   const int nx_n = n_states * (horizon + 1);
   const int nu_n = n_inputs * horizon;
@@ -166,7 +161,8 @@ QpProblem MpcSolver::build_problem(
     umax_v = python_min(vmax_dyn, umax_v);
   }
 
-  const PathBounds bounds = compute_path_bounds(path, map, state, horizon, margin, result);
+  PathConstraintsResult path_bounds = compute_path_bounds(path, map, state, horizon, margin);
+  const PathBounds & bounds = path_bounds.bounds;
   if (static_cast<int>(bounds.ub.size()) != horizon) {
     throw std::runtime_error("the path constraints do not match the horizon");
   }
@@ -241,7 +237,7 @@ QpProblem MpcSolver::build_problem(
     }
   }
   problem.p = make_csc_matrix(n_vars, n_vars, std::move(p_entries));
-  return problem;
+  return {std::move(problem), std::move(path_bounds.log_messages)};
 }
 
 MpcSolverResult MpcSolver::solve(
@@ -255,7 +251,9 @@ MpcSolverResult MpcSolver::solve(
   state.spatial_state = to_spatial_state(path.get_waypoint(state.wp_id), state.pose);
 
   const double margin = safety_margin(params_.vehicle_width);
-  result.problem = build_problem(path, map, state, horizon, margin, result);
+  QpBuildResult built = build_problem(path, map, state, horizon, margin);
+  result.log_messages = std::move(built.log_messages);
+  result.problem = std::move(built.problem);
   result.solution = solve_qp(result.problem);
   result.setup_count = 1;
 
@@ -263,7 +261,10 @@ MpcSolverResult MpcSolver::solve(
     // A zero curvature is treated as a failure: relax the safety margin step by step.
     for (int i = 1; i <= n_relaxation_steps; ++i) {
       const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
-      result.problem = build_problem(path, map, state, horizon, relaxed, result);
+      built = build_problem(path, map, state, horizon, relaxed);
+      result.log_messages.insert(
+        result.log_messages.end(), built.log_messages.begin(), built.log_messages.end());
+      result.problem = std::move(built.problem);
       result.solution = solve_qp(result.problem);
       ++result.setup_count;
       if (infeasibility_counter_ == 0 && all_curvatures_nonzero(result.solution, horizon)) {
@@ -278,11 +279,20 @@ MpcSolverResult MpcSolver::solve(
     }
   }
 
+  SolverCommand command;
   if (result.solution.has_solution) {
-    apply_solution(path, state, horizon, result.solution, result);
+    AppliedSolution applied = apply_solution(path, state, horizon, result.solution);
+    command = applied.command;
+    if (applied.recovery_message) {
+      result.log_messages.push_back(std::move(*applied.recovery_message));
+    }
+    result.solved = true;
   } else {
-    apply_previous_control(result);
+    command = apply_previous_control();
+    result.solved = false;
   }
+  result.v = command.v;
+  result.steering = command.steering;
 
   if (infeasibility_counter_ > horizon - 1 && infeasibility_counter_ % 100 == 0) {
     result.log_messages.push_back({LogMessageKind::NoControlSignal, "No control signal computed!"});
@@ -291,9 +301,9 @@ MpcSolverResult MpcSolver::solve(
   return result;
 }
 
-void MpcSolver::apply_solution(
+AppliedSolution MpcSolver::apply_solution(
   const ReferencePath & path, const VehicleState & state, const int horizon,
-  const QpSolution & solution, MpcSolverResult & result)
+  const QpSolution & solution)
 {
   const std::size_t offset = solution.x.size() - static_cast<std::size_t>(horizon * n_inputs);
   std::vector<double> control(
@@ -303,10 +313,11 @@ void MpcSolver::apply_solution(
   }
 
   const double max_delta_change = params_.max_steering_rate * params_.ts;
-  result.v = control[0];
-  result.steering = numpy_clip(
+  AppliedSolution applied;
+  applied.command.v = control[0];
+  applied.command.steering = numpy_clip(
     control[1], previous_steering_ - max_delta_change, previous_steering_ + max_delta_change);
-  previous_steering_ = result.steering;
+  previous_steering_ = applied.command.steering;
   current_control_ = std::move(control);
 
   std::vector<Point2d> prediction;
@@ -319,29 +330,26 @@ void MpcSolver::apply_solution(
   current_prediction_ = std::move(prediction);
 
   if (infeasibility_counter_ > horizon - 1) {
-    result.log_messages.push_back(
-      {LogMessageKind::SolvedAfterInfeasible, "Problem solved after " +
-                                                std::to_string(infeasibility_counter_) +
-                                                " infeasible iterations"});
+    applied.recovery_message = LogMessage{
+      LogMessageKind::SolvedAfterInfeasible,
+      "Problem solved after " + std::to_string(infeasibility_counter_) + " infeasible iterations"};
   }
   infeasibility_counter_ = 0;
   last_solved_wp_id_ = state.wp_id;
-  result.solved = true;
+  return applied;
 }
 
-void MpcSolver::apply_previous_control(MpcSolverResult & result)
+SolverCommand MpcSolver::apply_previous_control()
 {
   // Use the input of the next step of the latest solution.
   const std::size_t id = static_cast<std::size_t>(n_inputs * (infeasibility_counter_ + 1));
+  SolverCommand command;
   if (id + 2 < current_control_.size()) {
-    result.v = current_control_[id];
-    result.steering = current_control_[id + 1];
-  } else {
-    result.v = 0.0;
-    result.steering = 0.0;
+    command.v = current_control_[id];
+    command.steering = current_control_[id + 1];
   }
   ++infeasibility_counter_;
-  result.solved = false;
+  return command;
 }
 
 }  // namespace multi_purpose_mpc_ros
