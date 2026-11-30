@@ -26,6 +26,10 @@ constexpr int start_wp_id = 2;  // x = 4.0
 const Pose2d pose_on_path{waypoint_x(start_wp_id), path_y, 0.0};
 const Pose2d pose_left_of_path{waypoint_x(start_wp_id), path_y + 0.3, 0.0};
 const Pose2d pose_outside_bounds{waypoint_x(start_wp_id), path_y + 5.0, 0.0};
+// Near the end of the open straight path (20 waypoints): only 3 waypoints are left from 17.
+constexpr int near_end_wp_id = 17;
+constexpr int horizon_near_end = 3;
+const Pose2d pose_near_end{waypoint_x(near_end_wp_id), path_y, 0.0};
 
 MpcSolverParams make_params()
 {
@@ -77,6 +81,72 @@ TEST(MpcSolver, ProblemSizeIsDeterminedByHorizon)
 
   EXPECT_EQ(actual.problem.p.cols, expected_variables);
   EXPECT_EQ(actual.problem.a.rows, expected_constraints);
+}
+
+TEST(MpcSolver, HorizonIsShortenedNearEndOfOpenPath)
+{
+  // Variables: 3 states x (3 + 1) + 2 inputs x 3 = 12 + 6.
+  // Constraints: dynamics 12 + bounds of all the variables 18 + steering rate (3 - 1) 2.
+  Fixture f(pose_near_end);
+  MpcSolver solver(make_params());
+  const int expected_variables = n_states * (horizon_near_end + 1) + n_inputs * horizon_near_end;
+  const int expected_constraints =
+    n_states * (horizon_near_end + 1) + expected_variables + (horizon_near_end - 1);
+
+  const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);
+
+  EXPECT_TRUE(actual.solved);
+  EXPECT_EQ(actual.problem.p.cols, expected_variables);
+  EXPECT_EQ(actual.problem.a.rows, expected_constraints);
+}
+
+TEST(MpcSolver, OpenPathNearEndUsesLastRowOfSimplePathConstraints)
+{
+  // The band is narrower around the first waypoints (x < 6). Near the end, the row after the
+  // first waypoint of the horizon (17 + 2 + 1 = 20) is beyond the last row (18) of the table and
+  // must stay at the last row instead of going back to row 1 at the start.
+  const OccupancyGridMap map = test::make_map(
+    test::large_map_cells, test::large_map_cells, [](const double x, const double y) {
+      const double half_width = (x < 6.0) ? 1.05 : 2.05;
+      return std::abs(y - path_y) <= half_width;
+    });
+  ReferencePath path = *make_straight_path(map);
+  path.update_simple_path_constraints(horizon, safety_margin(vehicle_width));
+  VehicleState state;
+  const PathPosition position = locate_on_path(path, pose_near_end);
+  state.pose = pose_near_end;
+  state.wp_id = position.wp_id;
+  state.s = position.s;
+  MpcSolver solver(make_params());
+  // The safety margin may be relaxed (a zero curvature on the straight path is treated as a
+  // failure), which only widens the bounds up to the width without the margin. So the bound is
+  // at least that of the last row, which is wider than the narrow band at the start.
+  const int last_row = path.simple_path_constraints_rows() - 1;
+  const double min_expected_ub = path.simple_path_constraints(last_row).ub[0];
+  const double width_at_start = path.get_waypoint(1).ub;
+  ASSERT_GT(min_expected_ub, width_at_start);
+  // Upper bounds: [dynamics 3 x (3 + 1), e_y_0, e_psi_0, t_0, e_y_1, ...].
+  const std::size_t index_of_e_y1_bound = n_states * (horizon_near_end + 1) + n_states;
+
+  const MpcSolverResult actual = solver.solve(path, map, state);
+
+  EXPECT_GE(actual.problem.u[index_of_e_y1_bound], min_expected_ub);
+}
+
+TEST(MpcSolver, FullHorizonAfterShortHorizonIsSolved)
+{
+  // The previous solution has only 3 steps; the curvature of its last step is used for the
+  // speed limits of the remaining steps.
+  Fixture near_end(pose_near_end);
+  Fixture on_path(pose_on_path);
+  MpcSolver solver(make_params());
+  solver.solve(near_end.path, near_end.map, near_end.state);
+  const int expected_variables = 28;
+
+  const MpcSolverResult actual = solver.solve(on_path.path, on_path.map, on_path.state);
+
+  EXPECT_TRUE(actual.solved);
+  EXPECT_EQ(actual.problem.p.cols, expected_variables);
 }
 
 TEST(MpcSolver, SteeringChangeIsLimitedByRateFromPreviousSteering)

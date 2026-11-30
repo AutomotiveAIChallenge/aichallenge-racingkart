@@ -53,25 +53,32 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
       path, map, state.wp_id + 1, state.pose, horizon, params_.vehicle_width, margin);
   }
 
+  // The row of the waypoint after the first one of the horizon. An open path stays at its last
+  // row instead of going back to the start.
   const int rows = path.simple_path_constraints_rows();
-  const int ref_wp_id = positive_mod(state.wp_id + 1, rows);
-  // The row is modified in place when the safety margin is relaxed.
-  PathBounds & row = path.simple_path_constraints(ref_wp_id);
+  const int ref_wp_id =
+    path.circular() ? positive_mod(state.wp_id + 1, rows) : std::min(state.wp_id + 1, rows - 1);
+  // The row of the table is modified in place when the safety margin is relaxed.
+  PathBounds & table_row = path.simple_path_constraints(ref_wp_id);
   const double model_margin = safety_margin(params_.vehicle_width);
   if (model_margin != margin) {
     const double diff = margin - model_margin;
-    for (std::size_t i = 0; i < row.ub.size(); ++i) {
-      row.ub[i] -= diff;
-      row.lb[i] += diff;
+    for (std::size_t i = 0; i < table_row.ub.size(); ++i) {
+      table_row.ub[i] -= diff;
+      table_row.lb[i] += diff;
     }
-    for (std::size_t i = 0; i < row.ub.size(); ++i) {
-      if (row.ub[i] < row.lb[i]) {
-        row.ub[i] = 0.0;
-        row.lb[i] = 0.0;
+    for (std::size_t i = 0; i < table_row.ub.size(); ++i) {
+      if (table_row.ub[i] < table_row.lb[i]) {
+        table_row.ub[i] = 0.0;
+        table_row.lb[i] = 0.0;
       }
     }
   }
-  return {row, {}};
+  // The row has N steps; the horizon is shorter near the end of an open path.
+  PathBounds row = table_row;
+  row.ub.resize(static_cast<std::size_t>(horizon));
+  row.lb.resize(static_cast<std::size_t>(horizon));
+  return {std::move(row), {}};
 }
 
 QpBuildResult MpcSolver::build_problem(
@@ -83,14 +90,14 @@ QpBuildResult MpcSolver::build_problem(
   const int n_vars = nx_n + nu_n;
   const int n_rate = horizon - 1;
 
-  // Curvature predicted by the previous solution, shifted by one step.
+  // Curvature predicted by the previous solution, shifted by one step. The last one is repeated
+  // when the previous horizon was shorter (near the end of an open path).
+  const int previous_steps = static_cast<int>(current_control_.size()) / n_inputs;
   std::vector<double> kappa_pred;
-  for (std::size_t i = 3; i < current_control_.size(); i += 2) {
-    kappa_pred.push_back(std::tan(current_control_[i]) / params_.wheel_base);
-  }
-  kappa_pred.push_back(std::tan(current_control_.back()) / params_.wheel_base);
-  if (static_cast<int>(kappa_pred.size()) < horizon) {
-    throw std::runtime_error("the horizon is longer than the previous solution");
+  for (int i = 0; i < std::max(previous_steps, horizon); ++i) {
+    const int step = std::min(i + 1, previous_steps - 1);
+    const double steering = current_control_[static_cast<std::size_t>(n_inputs * step + 1)];
+    kappa_pred.push_back(std::tan(steering) / params_.wheel_base);
   }
 
   std::vector<MatrixEntry> a_entries;
