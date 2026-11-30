@@ -31,7 +31,6 @@ ament_python_install_package(${PROJECT_NAME}
 install(PROGRAMS
   scripts/run_mpc_controller.bash
   scripts/run_reference_path_visualizer.bash
-  scripts/run_reference_velocity_configulator.bash
   scripts/path_constraints_provider.bash
   scripts/mpc_controller
   scripts/obstacle_parser.py
@@ -39,7 +38,6 @@ install(PROGRAMS
   scripts/publish_initialpose
   scripts/publish_initialpose_gnss
   scripts/reference_path_visualizer
-  scripts/reference_velocity_configulator
   DESTINATION lib/${PROJECT_NAME}
 )
 

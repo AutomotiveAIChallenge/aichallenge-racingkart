@@ -49,7 +49,6 @@ from multi_purpose_mpc_ros.simulation_logger import SimulationLogger
 from multi_purpose_mpc_ros.obstacle_manager import ObstacleManager
 from multi_purpose_mpc_ros.exexution_stats import ExecutionStats
 from multi_purpose_mpc_ros_msgs.msg import AckermannControlBoostCommand, PathConstraints, BorderCells
-from multi_purpose_mpc_ros.tools.reference_velocity_configulator import ReferenceVelocityConfigulator
 
 
 RED = ColorRGBA(r=1.0, g=0.0, b=0.0, a=1.0)
@@ -127,7 +126,7 @@ class MPCController(Node):
 
     KP = 100.0
 
-    def __init__(self, config_path: str, ref_vel_config_path: Optional[str]) -> None:
+    def __init__(self, config_path: str) -> None:
         super().__init__("mpc_controller") # type: ignore
 
         # declare parameters
@@ -142,7 +141,6 @@ class MPCController(Node):
         self.use_stats = self.get_parameter("use_stats").get_parameter_value().bool_value
 
         self._config_path = config_path
-        self._ref_vel_config_path: Optional[str] = ref_vel_config_path
         self._cfg = self._load_config()
         self._odom: Optional[Odometry] = None
         self._enable_control = True
@@ -173,15 +171,6 @@ class MPCController(Node):
                 "----- config.yaml -----\n"+
                 config_content + "\n" +
                 "-----------------------")
-
-        if self._ref_vel_config_path is not None:
-            with open(self._ref_vel_config_path, "r") as f:
-                ref_vel_config_content = f.read()
-                self.get_logger().info(
-                    "\n" +
-                    "----- ref_vel.yaml -----\n"+
-                    ref_vel_config_content + "\n" +
-                    "-----------------------")
 
         with open(self._config_path, "r") as f:
             cfg: NamedTuple = convert_to_namedtuple(yaml.safe_load(f)) # type: ignore
@@ -220,7 +209,7 @@ class MPCController(Node):
             return None
 
         # trajectory の longitudinal_velocity_mps を各 waypoint の参照速度に割り当てる。
-        # これにより ref_vel.yaml / CSV に依存せず、topic 由来の速度を使う。
+        # これにより CSV に依存せず、topic 由来の速度を使う。
         self._assign_velocity_from_trajectory(reference_path, wp_x, wp_y, wp_v)
 
         return reference_path
@@ -473,11 +462,6 @@ class MPCController(Node):
                 "v_min": 0.0, "v_max": mpc_config.v_max, "ay_max": mpc_config.ay_max}
             car.reference_path.compute_speed_profile(speed_profile_constraints)
 
-        def create_ref_vel_configulator() -> Optional[ReferenceVelocityConfigulator]:
-            if self._ref_vel_config_path is None:
-                return None
-            return ReferenceVelocityConfigulator(self, self._config_path, self._ref_vel_config_path)
-
         # run() から参照パス構築をやり直せるようにクロージャを保持する
         self._create_car_fn = create_car
         self._create_mpc_fn = create_mpc
@@ -494,11 +478,6 @@ class MPCController(Node):
                 self.get_logger().warn(
                     "use_path_constraints_topic:true は topic 経路と形状不整合のため未対応です")
 
-        # ref_vel.yaml(区間ごとの目標速度)を読み込むかは config で決める。
-        # update_by_topic とは独立。キーが無い既存 config では従来どおり読み込む(True)。
-        self._use_ref_vel_config = bool(
-            getattr(self._cfg.reference_path, "use_ref_vel_config", True)) # type: ignore
-
         if self._update_by_topic:
             # topic モード: CSV を読み込まない。
             # 参照パス・車両モデル・MPC は最初の trajectory 受信後に run() で構築する。
@@ -511,11 +490,6 @@ class MPCController(Node):
             self._car = create_car(self._reference_path)
             self._mpc_cfg, self._mpc = create_mpc(self._car)
             compute_speed_profile(self._car, self._mpc_cfg)
-
-        # ref_vel configulator は config(use_ref_vel_config)で制御する。
-        # false、または --ref_vel_path 未指定(create 内で None)なら無効。
-        self._ref_vel_configulator: Optional[ReferenceVelocityConfigulator] = (
-            create_ref_vel_configulator() if self._use_ref_vel_config else None)
 
         self._trajectory: Optional[Trajectory] = None
         self._path_constraints = None
@@ -869,7 +843,7 @@ class MPCController(Node):
                         new_referece_path.update_simple_path_constraints(
                             self._mpc.N, self._car.safety_margin)
                     self._car.reference_path = new_referece_path
-                    # self._reference_path も car と一致させる(ref_vel/障害物処理が
+                    # self._reference_path も car と一致させる(障害物処理が
                     # self._reference_path を参照するため、乖離させない)。
                     self._reference_path = new_referece_path
                     self._car.update_reference_path(self._car.reference_path)
@@ -908,15 +882,6 @@ class MPCController(Node):
         with self._stats.time_block("control"):
             u, max_delta = self._mpc.get_control()
             # self.get_logger().info(f"u: {u}")
-
-        if self._ref_vel_configulator is not None:
-            ref_vel_mps = self._ref_vel_configulator.get_ref_vel(self._mpc.model.wp_id)
-            ref_vel_kmph = min(
-                kmh_to_m_per_sec(ref_vel_mps),
-                self._mpc_cfg.v_max)
-            self._mpc.update_v_max(ref_vel_kmph)
-            v_ref: List[float] = [ref_vel_kmph] * len(self._reference_path.waypoints)
-            self._reference_path.set_v_ref(v_ref)
 
         # override by brake command if control is disabled
         if not self._enable_control:
@@ -1004,8 +969,7 @@ class MPCController(Node):
         self._car.update_states(pose.x, pose.y, pose.theta)
         self._car.update_reference_path(self._car.reference_path)
 
-        if self._ref_vel_configulator is None:
-            self._publish_ref_path_marker(self._car.reference_path)
+        self._publish_ref_path_marker(self._car.reference_path)
 
         self._pred_marker_color = CYAN
 
