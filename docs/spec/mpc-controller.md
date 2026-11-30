@@ -57,7 +57,10 @@ multi_purpose_mpc_ros/
 │   ├── v2x_vehicle_tracker.{hpp,cpp}  # V2X 他車両の速度推定と等速予測（コア）
 │   └── geometry.{hpp,cpp}             # line_aa の移植、角度、numpy と同じ順の和（コア）
 └── test/
-    └── test_v2x_vehicle_tracker.py
+    ├── test_v2x_vehicle_tracker.py
+    ├── test_golden_equivalence.cpp    # Python との等価性テスト（gtest）
+    ├── golden/generate_golden.py      # Python 版から golden データを作るスクリプト
+    └── data/golden/                   # golden データ（JSON）
 ```
 
 起動は `aichallenge_submit_launch/launch/control/mpc.launch.xml` から行う。`track` 引数で `config.yaml` / `config_<track>.yaml` を切り替え、`use_cpp_mpc` 引数（既定 `false`）で Python 版（`run_mpc_controller.bash`）と C++ 版（`mpc_controller_node`）を切り替える。
@@ -259,6 +262,8 @@ Python 版との違い：
 - コアを作る前に届いた V2X は直近 2 件を保持し、作った直後に渡す。
 - 障害物を描く正方形が地図の端にかかるとき、Python 版は `IndexError` で止まるが、C++ 版は地図内の部分だけ描く。
 - 例外（周回しない経路の終端で horizon が N より短くなったときなど）は Python 版と同じくノードを止める。
+
+Python 版との等価性は `test/test_golden_equivalence.cpp` で確かめる（Python 版から作った golden データと、参照パス・QP・解・指令・メッセージを比べる）。
 
 ## 既知の問題（C++ 移植時の修正候補）
 

@@ -34,6 +34,14 @@ rclcpp_components_register_node(${PROJECT_NAME}_ros
   EXECUTABLE mpc_controller_node
 )
 
+if(BUILD_TESTING)
+  ament_auto_add_gtest(test_golden_equivalence test/test_golden_equivalence.cpp)
+  target_compile_definitions(test_golden_equivalence PRIVATE
+    MPC_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_include_directories(test_golden_equivalence PRIVATE src)
+  target_link_libraries(test_golden_equivalence ${PROJECT_NAME}_ros)
+endif()
+
 # Python implementation
 ament_python_install_package(${PROJECT_NAME}
   SCRIPTS_DESTINATION lib/${PROJECT_NAME}
