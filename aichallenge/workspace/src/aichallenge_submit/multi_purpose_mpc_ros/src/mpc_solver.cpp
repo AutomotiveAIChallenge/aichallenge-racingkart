@@ -16,21 +16,6 @@ namespace
 constexpr double inf = std::numeric_limits<double>::infinity();
 constexpr int n_relaxation_steps = 5;
 
-// All the curvature inputs of the solution are non-zero.
-bool all_curvatures_nonzero(const QpSolution & solution, const int horizon)
-{
-  if (!solution.has_solution) {
-    return false;
-  }
-  const std::size_t offset = solution.x.size() - static_cast<std::size_t>(horizon * n_inputs);
-  for (int n = 0; n < horizon; ++n) {
-    if (solution.x[offset + static_cast<std::size_t>(n * n_inputs + 1)] == 0.0) {
-      return false;
-    }
-  }
-  return true;
-}
-
 std::string format_double(const double v)
 {
   std::ostringstream ss;
@@ -244,8 +229,8 @@ MpcSolverResult MpcSolver::solve(
   result.solution = solve_qp(result.problem);
   result.setup_count = 1;
 
-  if (!all_curvatures_nonzero(result.solution, horizon)) {
-    // A zero curvature is treated as a failure: relax the safety margin step by step.
+  if (!result.solution.has_solution) {
+    // Infeasible: relax the safety margin step by step.
     for (int i = 1; i <= n_relaxation_steps; ++i) {
       const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
       built = build_problem(path, map, state, horizon, relaxed);
@@ -254,7 +239,7 @@ MpcSolverResult MpcSolver::solve(
       result.problem = std::move(built.problem);
       result.solution = solve_qp(result.problem);
       ++result.setup_count;
-      if (infeasibility_counter_ == 0 && all_curvatures_nonzero(result.solution, horizon)) {
+      if (infeasibility_counter_ == 0 && result.solution.has_solution) {
         if (last_solved_wp_id_ != state.wp_id) {
           result.log_messages.push_back(
             {LogMessageKind::SafetyMarginRelaxed,

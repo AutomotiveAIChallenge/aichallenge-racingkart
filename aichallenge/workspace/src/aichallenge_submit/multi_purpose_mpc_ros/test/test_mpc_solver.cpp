@@ -118,19 +118,18 @@ TEST(MpcSolver, OpenPathNearEndUsesLastRowOfSimplePathConstraints)
   state.wp_id = position.wp_id;
   state.s = position.s;
   MpcSolver solver(make_params());
-  // The safety margin may be relaxed (a zero curvature on the straight path is treated as a
-  // failure), which only widens the bounds up to the width without the margin. So the bound is
-  // at least that of the last row, which is wider than the narrow band at the start.
+  // The last row is wider than the narrow band at the start, so the rows can be told apart.
   const int last_row = path.simple_path_constraints_rows() - 1;
-  const double min_expected_ub = path.simple_path_constraints(last_row).ub[0];
+  const double expected_ub = path.simple_path_constraints(last_row).ub[0];
   const double width_at_start = path.get_waypoint(1).ub;
-  ASSERT_GT(min_expected_ub, width_at_start);
+  ASSERT_GT(expected_ub, width_at_start);
   // Upper bounds: [dynamics 3 x (3 + 1), e_y_0, e_psi_0, t_0, e_y_1, ...].
   const std::size_t index_of_e_y1_bound = n_states * (horizon_near_end + 1) + n_states;
 
   const MpcSolverResult actual = solver.solve(path, map, state);
 
-  EXPECT_GE(actual.problem.u[index_of_e_y1_bound], min_expected_ub);
+  ASSERT_EQ(actual.setup_count, 1);
+  EXPECT_DOUBLE_EQ(actual.problem.u[index_of_e_y1_bound], expected_ub);
 }
 
 TEST(MpcSolver, FullHorizonAfterShortHorizonIsSolved)
@@ -147,6 +146,26 @@ TEST(MpcSolver, FullHorizonAfterShortHorizonIsSolved)
 
   EXPECT_TRUE(actual.solved);
   EXPECT_EQ(actual.problem.p.cols, expected_variables);
+}
+
+TEST(MpcSolver, SolutionWithZeroCurvatureIsNotSolvedAgain)
+{
+  // Near the end of the open straight path the curvature of the solution is exactly zero. This is
+  // a valid solution, so the problem is not solved again with a smaller safety margin.
+  Fixture f(pose_near_end);
+  MpcSolver solver(make_params());
+  const int expected_setup_count = 1;
+
+  const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);
+
+  ASSERT_TRUE(actual.solved);
+  const std::size_t first_input = actual.solution.x.size() - n_inputs * horizon_near_end;
+  bool has_zero_curvature = false;
+  for (int n = 0; n < horizon_near_end; ++n) {
+    has_zero_curvature |= actual.solution.x[first_input + n_inputs * n + 1] == 0.0;
+  }
+  ASSERT_TRUE(has_zero_curvature);
+  EXPECT_EQ(actual.setup_count, expected_setup_count);
 }
 
 TEST(MpcSolver, SteeringChangeIsLimitedByRateFromPreviousSteering)
