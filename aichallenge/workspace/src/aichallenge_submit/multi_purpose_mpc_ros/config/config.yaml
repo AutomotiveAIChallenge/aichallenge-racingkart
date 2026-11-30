@@ -13,12 +13,6 @@ waypoints:
   # csv_path: "maps/occupancy_grid_map_waypoints.csv"
   csv_path: ""
 
-obstacles:
-  # path from pkg share dir
-  csv_path: "" # If empty, the obstacles information will be subscribed from the topic
-  # csv_path: "maps/occupancy_grid_map_obstacles.csv"
-  radius: 1.25
-
 reference_path:
   # 中心線(参照パス)の取得元を切り替える。
   #   true : /planning/scenario_planning/trajectory トピックから取得。
@@ -34,10 +28,6 @@ reference_path:
   max_width: 6.0
   # 経路が閉ループか。閉ループ→true(連続周回可)/ 開経路→false(終端で停止)。
   circular: true
-  use_path_constraints_topic: false
-  use_border_cells_topic: false
-  # use_path_constraints_topic: true
-  # use_border_cells_topic: true
 
 bicycle_model:
   length: 1.087

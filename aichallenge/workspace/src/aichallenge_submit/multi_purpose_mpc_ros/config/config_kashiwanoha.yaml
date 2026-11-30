@@ -13,12 +13,6 @@ waypoints:
   # csv_path: "maps/occupancy_grid_map_waypoints.csv"
   csv_path: ""
 
-obstacles:
-  # path from pkg share dir
-  csv_path: "" # If empty, the obstacles information will be subscribed from the topic
-  # csv_path: "maps/occupancy_grid_map_obstacles.csv"
-  radius: 1.25
-
 reference_path:
   update_by_topic: true
   # path from pkg share dir
@@ -28,10 +22,6 @@ reference_path:
   smoothing_distance: 2
   max_width: 6.0
   circular: true  # kashiwanoha lower-2-cell route is a closed loop
-  use_path_constraints_topic: false
-  use_border_cells_topic: false
-  # use_path_constraints_topic: true
-  # use_border_cells_topic: true
 
 bicycle_model:
   length: 1.087

@@ -59,29 +59,9 @@ def launch_setup(context, *args, **kwargs):
         condition=IfCondition(use_boost_acceleration),
     )
 
-    path_constraints_provider = Node(
-        package="multi_purpose_mpc_ros",
-        executable="path_constraints_provider.bash",
-        name="path_constraints_provider",
-        output="both",
-        emulate_tty=True,  # https://github.com/ros2/launch/issues/188
-        arguments=[
-            "--config_path",
-            str(config_path),
-            "--ros-args",
-            "--log-level",
-            "info",
-        ],
-        parameters=[
-            {"use_boost_acceleration": use_boost_acceleration},
-            {"use_obstacle_avoidance": use_obstacle_avoidance},
-        ],
-        condition=IfCondition(use_obstacle_avoidance),
-    )
-
     return [
         SetParameter('use_sim_time', use_sim_time),
-        mpc_controller, boost_commander, path_constraints_provider]
+        mpc_controller, boost_commander]
 
 
 def generate_launch_description():

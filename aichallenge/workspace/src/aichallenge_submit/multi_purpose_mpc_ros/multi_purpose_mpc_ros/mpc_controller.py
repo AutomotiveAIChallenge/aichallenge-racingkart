@@ -46,9 +46,8 @@ from multi_purpose_mpc_ros.core.utils import load_waypoints, kmh_to_m_per_sec, l
 # Project
 from multi_purpose_mpc_ros.common import convert_to_namedtuple, file_exists
 from multi_purpose_mpc_ros.simulation_logger import SimulationLogger
-from multi_purpose_mpc_ros.obstacle_manager import ObstacleManager
 from multi_purpose_mpc_ros.exexution_stats import ExecutionStats
-from multi_purpose_mpc_ros_msgs.msg import AckermannControlBoostCommand, PathConstraints, BorderCells
+from multi_purpose_mpc_ros_msgs.msg import AckermannControlBoostCommand
 
 
 RED = ColorRGBA(r=1.0, g=0.0, b=0.0, a=1.0)
@@ -384,19 +383,6 @@ class MPCController(Node):
                     cfg_ref_path.circular)
 
 
-        def create_obstacles() -> List[Obstacle]:
-            use_csv_obstacles = self._cfg.obstacles.csv_path != "" # type: ignore
-            if use_csv_obstacles:
-                obstacles_file_path = self.in_pkg_share(self._cfg.obstacles.csv_path) # type: ignore
-                obs_x, obs_y = load_waypoints(obstacles_file_path)
-                obstacles = []
-                for cx, cy in zip(obs_x, obs_y):
-                    obstacles.append(Obstacle(cx=cx, cy=cy, radius=self._cfg.obstacles.radius)) # type: ignore
-                self._obstacle_manager = ObstacleManager(self._map, obstacles)
-                return obstacles
-            else:
-                return []
-
         def create_car(ref_path: ReferencePath) -> BicycleModel:
             cfg_model = self._cfg.bicycle_model # type: ignore
             return BicycleModel(
@@ -451,7 +437,6 @@ class MPCController(Node):
                 scaled_steer_rate_max,
                 mpc_cfg.wp_id_offset,
                 self.USE_OBSTACLE_AVOIDANCE,
-                self._cfg.reference_path.use_path_constraints_topic,
                 mpc_cfg.use_max_kappa_pred)
 
             return mpc_cfg, mpc
@@ -470,13 +455,9 @@ class MPCController(Node):
         self._update_by_topic = bool(self._cfg.reference_path.update_by_topic) # type: ignore
 
         if self._update_by_topic and self.USE_OBSTACLE_AVOIDANCE:
-            # OGMベース(use_path_constraints_topic:false)の障害物回避は対応したが実走未検証。
+            # OGMベースの障害物回避は対応したが実走未検証。
             self.get_logger().warn(
                 "update_by_topic と障害物回避の併用は実走未検証です")
-            if self._cfg.reference_path.use_path_constraints_topic: # type: ignore
-                # path_constraints_provider は CSV(traj_mincurv)基準のため topic 経路と不整合。
-                self.get_logger().warn(
-                    "use_path_constraints_topic:true は topic 経路と形状不整合のため未対応です")
 
         if self._update_by_topic:
             # topic モード: CSV を読み込まない。
@@ -492,13 +473,11 @@ class MPCController(Node):
             compute_speed_profile(self._car, self._mpc_cfg)
 
         self._trajectory: Optional[Trajectory] = None
-        self._path_constraints = None
 
         # Obstacles
         if self.USE_OBSTACLE_AVOIDANCE:
-            self._static_obstacles: List[Obstacle] = create_obstacles()
             self._dynamic_obstacles: List[Obstacle] = []
-            self._obstacles_updated = bool(self._static_obstacles)
+            self._obstacles_updated = False
             v2x_cfg = self._cfg.v2x_obstacle_avoidance  # type: ignore
             self._v2x_tracker = V2XVehicleTracker(
                 v_max_safety=float(v2x_cfg.v_max_safety),
@@ -593,14 +572,6 @@ class MPCController(Node):
                 Int32, "/aichallenge/pitstop/condition", self._condition_callback, 1)
 
         if self.USE_OBSTACLE_AVOIDANCE:
-            if self._cfg.reference_path.use_path_constraints_topic: # type: ignore
-                self._path_constraints_sub = self.create_subscription(
-                    PathConstraints, "/path_constraints_provider/path_constraints", self._path_constraints_callback, 1)
-
-            if self._cfg.reference_path.use_border_cells_topic: # type: ignore
-                self._border_cells_sub = self.create_subscription(
-                    BorderCells, "/path_constraints_provider/border_cells", self._border_cells_callback, 1)
-
             self._v2x_sub = self.create_subscription(
                 V2XVehiclePositionArray,
                 "/v2x/vehicle_positions",
@@ -642,13 +613,6 @@ class MPCController(Node):
             self.get_logger().info("Control mode request received")
             self._enable_control = True
 
-    def _path_constraints_callback(self, msg: PathConstraints):
-        # topicモードでは参照パス構築(run())前にメッセージが来る可能性がある。
-        if self._reference_path is None:
-            return
-        self._reference_path.set_path_constraints(
-            msg.upper_bounds, msg.lower_bounds, msg.rows, msg.cols)
-
     def _v2x_callback(self, msg: V2XVehiclePositionArray) -> None:
         self._v2x_tracker.update(msg)
         predictions = self._v2x_tracker.predict_all(self._v2x_t_samples)
@@ -667,13 +631,6 @@ class MPCController(Node):
             if np.min(np.einsum('ij,ij->i', dxy, dxy)) <= thr_sq:
                 kept.append(ob)
         return kept
-
-    def _border_cells_callback(self, msg: BorderCells):
-        # topicモードでは参照パス構築(run())前にメッセージが来る可能性がある。
-        if self._reference_path is None:
-            return
-        self._reference_path.set_border_cells(
-            msg.dynamic_upper_bounds, msg.dynamic_lower_bounds, msg.rows, msg.cols)
 
     def _trajectory_callback(self, msg):
         self._trajectory = msg
@@ -737,10 +694,6 @@ class MPCController(Node):
     def _wait_until_trajectory_received(self, timeout: float = 30.) -> None:
         if self._cfg.reference_path.update_by_topic:
             self._wait_until_message_received(lambda: self._trajectory, 'trajectory', timeout)
-
-    def _wait_until_path_constraints_received(self, timeout: float = 30.) -> None:
-        if self.USE_OBSTACLE_AVOIDANCE and self._cfg.reference_path.use_path_constraints_topic: # type: ignore
-            self._wait_until_message_received(lambda: self._reference_path.path_constraints, 'path constraints', timeout)
 
     def _publish_mpc_pred_marker(self, x_pred, y_pred):
         pred_marker_array = MarkerArray()
@@ -863,7 +816,7 @@ class MPCController(Node):
             self._obstacles_updated = False
             self._map.reset_map()
             filtered_dynamic = self._filter_obstacles_to_corridor(self._dynamic_obstacles)
-            self._map.add_obstacles(self._static_obstacles + filtered_dynamic)
+            self._map.add_obstacles(filtered_dynamic)
             self._reference_path.reset_dynamic_constraints()
 
         is_colliding = False
@@ -950,8 +903,6 @@ class MPCController(Node):
         self._wait_until_trajectory_received()
 
         # topic モード: trajectory 受信後すぐに参照パス・車両モデル・MPC を構築する。
-        # path_constraints 待ち(_wait_until_path_constraints_received)より前に行うことで、
-        # 障害物回避モードでも self._reference_path が None にならない。
         # (MPC コンストラクタが path_constraints を計算)
         if self._update_by_topic:
             reference_path = self._create_reference_path_from_autoware_trajectory(self._trajectory)
@@ -962,8 +913,6 @@ class MPCController(Node):
             self._mpc_cfg, self._mpc = self._create_mpc_fn(self._car)
             self._update_waypoint_xy()
 
-        self._wait_until_path_constraints_received()
-
         # initialize car states
         pose = odom_to_pose_2d(self._odom) # type: ignore
         self._car.update_states(pose.x, pose.y, pose.theta)
@@ -972,9 +921,6 @@ class MPCController(Node):
         self._publish_ref_path_marker(self._car.reference_path)
 
         self._pred_marker_color = CYAN
-
-        # for i in range(10):
-        #     self._obstacle_manager.push_next_obstacle()
 
         # initialize control states
         self._control_rate = self.create_rate(self._mpc_cfg.control_rate)
