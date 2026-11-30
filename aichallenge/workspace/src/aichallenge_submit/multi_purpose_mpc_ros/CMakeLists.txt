@@ -30,11 +30,9 @@ ament_python_install_package(${PROJECT_NAME}
 
 install(PROGRAMS
   scripts/run_mpc_controller.bash
-  scripts/run_reference_path_visualizer.bash
   scripts/mpc_controller
   scripts/publish_initialpose
   scripts/publish_initialpose_gnss
-  scripts/reference_path_visualizer
   DESTINATION lib/${PROJECT_NAME}
 )
 
