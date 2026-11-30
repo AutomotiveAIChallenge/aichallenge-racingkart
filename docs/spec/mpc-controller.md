@@ -24,8 +24,8 @@ multi_purpose_mpc_ros/
 ├── config/
 │   ├── config.yaml           # デフォルトのコース用
 │   └── config_kashiwanoha.yaml  # track:=kashiwanoha 用
-├── env/                      # OGM（コースごと）
-│   ├── final_ver3/           # デフォルトのコース
+├── data/                     # OGM（デフォルトのコースは直下、他のコースは <track>/ 配下）
+│   ├── occupancy_grid_map.pgm / .yaml  # デフォルトのコース
 │   └── kashiwanoha/          # 柏の葉
 ├── resources/
 │   └── requirements.txt      # venv に入れる Python 依存

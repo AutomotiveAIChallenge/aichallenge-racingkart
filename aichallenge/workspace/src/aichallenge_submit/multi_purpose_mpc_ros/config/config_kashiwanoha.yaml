@@ -3,7 +3,7 @@ common:
 
 map:
   # path from pkg share dir
-  yaml_path: "env/kashiwanoha/occupancy_grid_map.yaml"
+  yaml_path: "data/kashiwanoha/occupancy_grid_map.yaml"
 
 reference_path:
   resolution: 0.6

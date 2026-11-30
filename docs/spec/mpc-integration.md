@@ -195,7 +195,7 @@ MPC の config ファイル: `multi_purpose_mpc_ros/config/config.yaml`（`track
 
 | 設定項目 | 現在の値 | 確認事項 |
 |---------|---------|---------|
-| `map.yaml_path` | `env/final_ver3/occupancy_grid_map.yaml` | 占有格子地図が存在するか |
+| `map.yaml_path` | `data/occupancy_grid_map.yaml` | 占有格子地図が存在するか |
 | `reference_path.circular` | `true` | Trajectory が閉ループか（閉ループ→true / 開経路→false） |
 | `mpc.steering_tire_angle_gain_var` | `1.639` | 実機値。sim では `1.50` が必要かも |
 | `mpc.v_max` | `20.0` | 速度の上限。参照速度は Trajectory の速度を使う |
@@ -294,14 +294,14 @@ make
 - `occupancy_grid_map.pgm` — コースの壁・境界を表現した画像ファイル
 - `occupancy_grid_map.yaml` — 解像度・原点座標の定義
 
-生成したファイルを `multi_purpose_mpc_ros/env/<コース名>/` に配置し、config の `map.yaml_path` を更新する。
+生成したファイルを `multi_purpose_mpc_ros/data/`（デフォルトのコース）または `multi_purpose_mpc_ros/data/<コース名>/` に配置し、config の `map.yaml_path` を更新する。
 
-### 現在の env/ ディレクトリ構成
+### 現在の data/ ディレクトリ構成
 
 ```
-env/
-├── final_ver3/      # デフォルトのコース ← config.yaml で参照中
-└── kashiwanoha/     # 柏の葉 ← config_kashiwanoha.yaml で参照中
+data/
+├── occupancy_grid_map.pgm / .yaml  # デフォルトのコース ← config.yaml で参照中
+└── kashiwanoha/                    # 柏の葉 ← config_kashiwanoha.yaml で参照中
 ```
 
 ## 注意事項

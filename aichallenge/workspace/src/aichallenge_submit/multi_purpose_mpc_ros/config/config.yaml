@@ -3,7 +3,7 @@ common:
 
 map:
   # path from pkg share dir
-  yaml_path: "env/final_ver3/occupancy_grid_map.yaml"
+  yaml_path: "data/occupancy_grid_map.yaml"
 
 reference_path:
   # 中心線(参照パス)は /planning/scenario_planning/trajectory トピックから取得する。
