@@ -4,7 +4,7 @@
 
 作成日: 2026-02-10
 
-MPC コントローラの内部設計（処理の流れ・QP の定式化・各モジュールの責務・config）は [mpc-controller.md](mpc-controller.md) を参照。
+MPC コントローラの内部設計（C++ 版と Python 版の構成・処理の流れ・QP の定式化・各モジュールの責務・config）は [mpc-controller.md](mpc-controller.md) を参照。
 
 ## 概要
 
@@ -188,18 +188,18 @@ make autoware-build
 - Python venv の作成（`/usr/bin/python3 -m venv`）
 - `requirements.txt` からの pip install（`numpy`, `matplotlib`, `osqp`, `scikit-image`, `PyYAML`）
 - スクリプトとデータの install
-- C++ 版（移植中）のコアライブラリとノード `mpc_controller_node` のビルド
+- C++ 版のコアライブラリとノード `mpc_controller_node` のビルド
 
 ### Python 版と C++ 版の切り替え
 
-MPC は C++ への移植中で、`control/mpc.launch.xml` の `use_cpp_mpc` 引数で切り替える（既定 `false` = Python 版）。どちらもノード名は `mpc_controller` で、トピック・config ファイル・ROS パラメータは同じ。
+既定は C++ 版（`mpc_controller_node`）。Python 版は残してあり、`control/mpc.launch.xml` の `use_cpp_mpc` 引数で切り替える。どちらもノード名は `mpc_controller` で、トピック・config ファイル・ROS パラメータは同じ。
 
 | `use_cpp_mpc` | 起動するもの | config の渡し方 |
 |---|---|---|
-| `false`（既定） | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 |
-| `true` | `mpc_controller_node`（C++） | ROS パラメータ `config_path` |
+| `true`（既定） | `mpc_controller_node`（C++） | ROS パラメータ `config_path` |
+| `false` | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 |
 
-`reference.launch.xml` からは渡していないので、C++ 版で走らせるときは `mpc.launch.xml` の `use_cpp_mpc` の既定値を `true` にする。C++ 版の設計と Python 版との違いは [mpc-controller.md](mpc-controller.md) を参照。
+`reference.launch.xml` からは渡していないので、Python 版で走らせるときは `mpc.launch.xml` の `use_cpp_mpc` の既定値を `false` にする。C++ 版の設計と Python 版との違いは [mpc-controller.md](mpc-controller.md) を参照。
 
 ### config.yaml の確認・調整
 
@@ -347,9 +347,16 @@ MPC コントローラは V2X で受け取った他車両を避ける機能を�
 - `/v2x/vehicle_positions`（`V2XVehiclePositionArray`）から他車両の位置を受け取り、将来位置を予測して円形の障害物として occupancy grid map に追加する
 - 障害物を追加した occupancy grid map から経路の上下限制約を再計算し、MPC の状態制約として回避する
 
-**有効化する場合の launch 変更:**
+有効にするかどうかは `control/mpc.launch.xml` の `use_obstacle_avoidance` 引数で決まり、C++ 版と Python 版のどちらのノードにも同じ値が ROS パラメータとして渡る。`reference.launch.xml` からはこの引数を渡していないので、通常の起動（`make dev` / `make eval` など）で有効にするときは `mpc.launch.xml` の既定値を `true` にする。
+
 ```xml
-<param name="use_obstacle_avoidance" value="true"/>
+<arg name="use_obstacle_avoidance" default="true"/>
+```
+
+`mpc.launch.xml` を直接起動する場合は、引数で指定してもよい。
+
+```bash
+ros2 launch aichallenge_submit_launch mpc.launch.xml use_obstacle_avoidance:=true
 ```
 
 ### 提出ファイルへの影響
