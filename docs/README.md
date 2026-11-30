@@ -20,6 +20,7 @@
 - `introduction.md` — 初学者向け `make dev` / `make eval` 入門。ホストでコマンドを実行し docker compose で AWSIM と Autoware を動かす全体像。
 - `log-design.md` — `/output` 配下へログを集約する設計（compose / `run_evaluation.bash` の出力レイアウト）。
 - `makefile-target-naming.md` — Makefile ターゲットの `<service>-<command>` 命名ガイドライン。
+- `mpc-controller.md` — `multi_purpose_mpc_ros` の内部設計（処理の流れ・QP の定式化・各モジュールの責務・config・既知の問題）。
 - `mpc-integration.md` — `multi_purpose_mpc_ros` のインテグレーション設計。
 - `vehicle-tui.md` — 車両 PC 上の操作を運営 TUI（preflight・driver / zenoh の起動と確認）と参加者 TUI（map / IMU 更新・Autoware の起動と確認・停止）に分ける設計。順序の提示と状態の実測を担い、既存の `make` / `setup_check.sh` は再実装しない。
 

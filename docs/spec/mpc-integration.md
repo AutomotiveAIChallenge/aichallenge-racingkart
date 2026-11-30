@@ -4,6 +4,8 @@
 
 作成日: 2026-02-10
 
+MPC コントローラの内部設計（処理の流れ・QP の定式化・各モジュールの責務・config）は [mpc-controller.md](mpc-controller.md) を参照。
+
 ## 概要
 
 `multi_purpose_mpc_ros` は `aichallenge_submit` に統合済み。`reference.launch.xml` の `control_method` 引数で `mpc` / `pure_pursuit` / `tiny_lidar_net` / `pilot_net` / `joycon` を切り替えられる。デフォルトは `mpc`。

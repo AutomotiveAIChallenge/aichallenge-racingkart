@@ -21,6 +21,10 @@ colcon build --symlink-install --allow-overriding gyro_odometer \
 ros2 run multi_purpose_mpc_ros run_mpc_controller.bash
 ```
 
+## design
+
+処理の流れ・QP の定式化・各モジュールの責務・config の説明は [docs/spec/mpc-controller.md](../../../../../docs/spec/mpc-controller.md) を参照。
+
 ### Attribution
 This repository includes code derived from:
 
