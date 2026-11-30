@@ -19,7 +19,7 @@ from rclpy.parameter import Parameter
 from visualization_msgs.msg import Marker, MarkerArray
 from rclpy.qos import QoSProfile, QoSDurabilityPolicy, QoSReliabilityPolicy, QoSHistoryPolicy
 
-from std_msgs.msg import Empty, Bool, Float32MultiArray, Int32
+from std_msgs.msg import Empty, Bool, Float32MultiArray
 from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Quaternion, Pose2D, Point, Vector3
 from std_msgs.msg import ColorRGBA
@@ -451,10 +451,6 @@ class MPCController(Node):
         self._last_lap_time = 0.0
         self._lap_times = [None] * (self.MAX_LAPS + 1) # +1 means include lap 0
 
-        # condition
-        self._last_condition = None
-        self._last_colliding_time = None
-
         # stats
         self._stats = ExecutionStats(self.get_logger(), window_size=50, record_count_threshold=1000)
 
@@ -508,8 +504,6 @@ class MPCController(Node):
         if self.use_sim_time:
             self._awsim_status_sub = self.create_subscription(
                 Float32MultiArray, "/awsim/status", self._awsim_status_callback, 1)
-            self._condition_sub = self.create_subscription(
-                Int32, "/aichallenge/pitstop/condition", self._condition_callback, 1)
 
         if self.USE_OBSTACLE_AVOIDANCE:
             self._v2x_sub = self.create_subscription(
@@ -580,16 +574,6 @@ class MPCController(Node):
             self._current_laps = laps
 
         self._last_lap_time = lap_time
-
-    def _condition_callback(self, msg: Int32):
-        if self._last_condition is None:
-            self._last_condition = msg.data
-
-        diff_condition = msg.data - self._last_condition
-        if diff_condition > 30.0:
-            self._last_colliding_time = self.get_clock().now()
-            self.get_logger().warning(f"Collision detected!")
-        self._last_condition = msg.data
 
     def _stop_request_callback(self, msg: Empty) -> None:
         if self._enable_control:
@@ -748,12 +732,6 @@ class MPCController(Node):
             self._map.add_obstacles(filtered_dynamic)
             self._reference_path.reset_dynamic_constraints()
 
-        is_colliding = False
-        if self._last_colliding_time is not None:
-            elapsed_from_last_colliding = (now - self._last_colliding_time).nanoseconds / 1e9
-            if elapsed_from_last_colliding < 5.0:
-                is_colliding = True
-
         pose = odom_to_pose_2d(self._odom) # type: ignore
         v = self._odom.twist.twist.linear.x
 
@@ -800,7 +778,7 @@ class MPCController(Node):
 
         # Log states
         self._sim_logger.log(self._car, u, t)
-        self._sim_logger.plot_animation(t, self._loop, self._current_laps, self._lap_times, is_colliding, u, self._mpc, self._car)
+        self._sim_logger.plot_animation(t, self._loop, self._current_laps, self._lap_times, False, u, self._mpc, self._car)
 
         # 約 0.25 秒ごとに予測結果を表示
         if (self._mpc.current_prediction is not None) and (self._loop % (self._mpc_cfg.control_rate // 4) == 0):
