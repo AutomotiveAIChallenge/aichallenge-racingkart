@@ -22,6 +22,18 @@ ament_auto_add_library(${PROJECT_NAME} SHARED
 )
 target_link_libraries(${PROJECT_NAME} osqp::osqp)
 
+# Node layer: ROS 2 node and file IO (config.yaml, map) kept out of the core
+ament_auto_add_library(${PROJECT_NAME}_ros SHARED
+  src/config_loader.cpp
+  src/execution_stats.cpp
+  src/mpc_controller_node.cpp
+)
+target_link_libraries(${PROJECT_NAME}_ros ${PROJECT_NAME} yaml-cpp)
+rclcpp_components_register_node(${PROJECT_NAME}_ros
+  PLUGIN "multi_purpose_mpc_ros::MpcControllerNode"
+  EXECUTABLE mpc_controller_node
+)
+
 # Python implementation
 ament_python_install_package(${PROJECT_NAME}
   SCRIPTS_DESTINATION lib/${PROJECT_NAME}

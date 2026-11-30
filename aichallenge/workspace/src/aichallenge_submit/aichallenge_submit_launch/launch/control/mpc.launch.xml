@@ -5,12 +5,22 @@
   <!-- Track selection: citycircuit uses config.yaml; other tracks use config_<track>.yaml -->
   <arg name="track" default="citycircuit"/>
   <arg name="config_file" default="$(eval &quot;'config.yaml' if '$(var track)' == 'citycircuit' else 'config_' + '$(var track)' + '.yaml'&quot;)"/>
+  <!-- true: C++ implementation (mpc_controller_node), false: Python implementation -->
+  <arg name="use_cpp_mpc" default="false"/>
 
-  <node pkg="multi_purpose_mpc_ros" exec="run_mpc_controller.bash"
+  <node pkg="multi_purpose_mpc_ros" exec="run_mpc_controller.bash" unless="$(var use_cpp_mpc)"
         name="mpc_controller" output="screen"
         args="--config_path $(find-pkg-share multi_purpose_mpc_ros)/config/$(var config_file)">
     <param name="use_sim_time" value="$(var use_sim_time)"/>
     <param name="use_obstacle_avoidance" value="$(var use_obstacle_avoidance)"/>
     <param name="use_stats" value="false"/>
+  </node>
+
+  <node pkg="multi_purpose_mpc_ros" exec="mpc_controller_node" if="$(var use_cpp_mpc)"
+        name="mpc_controller" output="screen">
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <param name="use_obstacle_avoidance" value="$(var use_obstacle_avoidance)"/>
+    <param name="use_stats" value="false"/>
+    <param name="config_path" value="$(find-pkg-share multi_purpose_mpc_ros)/config/$(var config_file)"/>
   </node>
 </launch>

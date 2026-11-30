@@ -18,7 +18,7 @@
 
 ```txt
 multi_purpose_mpc_ros/
-├── CMakeLists.txt            # Python パッケージ install と venv 作成（pip install）
+├── CMakeLists.txt            # Python パッケージ install と venv 作成、C++ のビルド
 ├── package.xml
 ├── README.md
 ├── config/
@@ -43,11 +43,24 @@ multi_purpose_mpc_ros/
 │       ├── spatial_bicycle_models.py  # 空間ベースのバイシクルモデル（BicycleModel）
 │       ├── map.py            # OGM の読み込みと障害物の描き込み（Map, Obstacle）
 │       └── utils.py          # 単位変換
+├── src/                      # C++ 版（移植中。下の「C++ 実装」を参照）
+│   ├── mpc_controller_node.{hpp,cpp}  # ROS 2 ノード（MpcControllerNode）
+│   ├── config_loader.{hpp,cpp}        # config.yaml と OGM の読み込み（ファイル IO）
+│   ├── execution_stats.{hpp,cpp}      # 制御周期と処理時間の計測
+│   ├── mpc_controller.{hpp,cpp}       # 1 周期の処理（MpcController、コア）
+│   ├── mpc_solver.{hpp,cpp}           # QP の構築と求解（MpcSolver、コア）
+│   ├── osqp_solver.{hpp,cpp}          # OSQP C API のラッパー（コア）
+│   ├── reference_path.{hpp,cpp}       # 参照パス・走行可能幅（コア）
+│   ├── path_constraints.{hpp,cpp}     # 障害物ありの経路制約（コア）
+│   ├── spatial_bicycle_model.{hpp,cpp}  # 空間ベースのバイシクルモデル（コア）
+│   ├── occupancy_grid_map.{hpp,cpp}   # OGM の前処理と障害物の描き込み（コア）
+│   ├── v2x_vehicle_tracker.{hpp,cpp}  # V2X 他車両の速度推定と等速予測（コア）
+│   └── geometry.{hpp,cpp}             # line_aa の移植、角度、numpy と同じ順の和（コア）
 └── test/
     └── test_v2x_vehicle_tracker.py
 ```
 
-起動は `aichallenge_submit_launch/launch/control/mpc.launch.xml` から `run_mpc_controller.bash` を実行する。`track` 引数で `config.yaml` / `config_<track>.yaml` を切り替える。
+起動は `aichallenge_submit_launch/launch/control/mpc.launch.xml` から行う。`track` 引数で `config.yaml` / `config_<track>.yaml` を切り替え、`use_cpp_mpc` 引数（既定 `false`）で Python 版（`run_mpc_controller.bash`）と C++ 版（`mpc_controller_node`）を切り替える。
 
 ## 入出力トピック
 
@@ -222,6 +235,31 @@ ROS 2 ノード。入出力、参照パスの再構築、障害物の更新、MP
 | `v2x_obstacle_avoidance.v_max_safety` | 推定速度の上限 [m/s]（超えたら 0 扱い） |
 | `v2x_obstacle_avoidance.position_jump_threshold` | 位置の跳びとみなす距離 [m] |
 
+## C++ 実装（移植中）
+
+Python 版と同じ結果を出すことを優先して移植している（既知の問題も同じ挙動のまま）。コア（`rclcpp::Node`・ファイル IO・publish・ログを持たない）と、ノード層（ROS 2 とファイル IO）に分けている。
+
+| C++ | 層 | Python |
+|---|---|---|
+| `MpcControllerNode` | ノード | `MPCController` の ROS 部分、`scripts/mpc_controller` |
+| `config_loader` | ノード（ROS には依存しないがファイル IO） | `_load_config()`、`Map.__init__()` の読み込み |
+| `MpcController` | コア | `MPCController._control()`、`run()` の初期化 |
+| `MpcSolver` / `osqp_solver` | コア | `MPC` |
+| `ReferencePath` / `update_path_constraints` | コア | `ReferencePath`、`_assign_velocity_from_trajectory()` |
+| `spatial_bicycle_model` | コア | `BicycleModel` |
+| `OccupancyGridMap` | コア | `Map` |
+| `V2xVehicleTracker` | コア | `V2XVehicleTracker` |
+
+Python 版との違い：
+
+- config のパスは ROS パラメータ `config_path` で渡す（composable node のため）。
+- 起動時は timer で odometry と trajectory を待ち、届くまで 5 秒ごとに WARN を出す。Python 版のような 30 秒のタイムアウトはない。参照パスを作れないときも ERROR を出して次の周期で作り直す。
+- 終了時（Ctrl-C）の減速ループはない。停止は `/control/mpc/stop_request` で行う。
+- コアはメッセージを戻り値で返し、ノードが `RCLCPP_*` で出す（Python 版の `print()` は ROS のログになる）。同じメッセージが続く場合は 5 秒に 1 回に間引く。
+- コアを作る前に届いた V2X は直近 2 件を保持し、作った直後に渡す。
+- 障害物を描く正方形が地図の端にかかるとき、Python 版は `IndexError` で止まるが、C++ 版は地図内の部分だけ描く。
+- 例外（周回しない経路の終端で horizon が N より短くなったときなど）は Python 版と同じくノードを止める。
+
 ## 既知の問題（C++ 移植時の修正候補）
 
 コードを読んで確認したもの。走行への影響度は未評価。
@@ -241,3 +279,7 @@ ROS 2 ノード。入出力、参照パスの再構築、障害物の更新、MP
 | 最寄り waypoint の全探索 | `BicycleModel.get_closest_waypoint()` | 毎周期、全 waypoint との距離を計算している |
 | コールバックと制御ループの排他なし | `MPCController` | コールバック（別スレッド）が書き換える odometry・trajectory・障害物を、制御ループがロックなしで読む |
 | QP を毎周期作り直す | `MPC._init_problem()` | `osqp.OSQP()` を毎周期生成して setup するため、warm start が効かない |
+| 経路制約表がその場で書き換わる | `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（numpy の view）が書き換わり、元に戻らない |
+| 障害物ありの経路制約が狭まる一方 | `ReferencePath.update_path_constraints()` の `wp.ub_sm` / `wp.lb_sm` | 前回の `ub_sm` / `lb_sm` が次の周期の上限になり、V2X の更新か参照パスの再構築で `reset_dynamic_constraints()` されるまで広がらない |
+| 地図の端の障害物で止まる | `Map.add_obstacles()` | 障害物を描く正方形が地図の端にかかると numpy のスライスと mask の形が合わず `IndexError` になる |
+| 周回しない経路の終端で止まる | `MPC._init_problem()` の `xmin_dyn[self.nx::self.nx] = lb` | `circular: false` で残りの waypoint が N より少なくなると、経路制約表の行（長さ N）と horizon の長さが合わず `ValueError` になる |

@@ -21,6 +21,15 @@ colcon build --symlink-install --allow-overriding gyro_odometer \
 ros2 run multi_purpose_mpc_ros run_mpc_controller.bash
 ```
 
+### MPC コントローラー（C++ 版、移植中）
+
+```bash
+ros2 run multi_purpose_mpc_ros mpc_controller_node --ros-args \
+  -p config_path:=$(ros2 pkg prefix multi_purpose_mpc_ros)/share/multi_purpose_mpc_ros/config/config.yaml
+```
+
+launch から起動するときは `control/mpc.launch.xml` の `use_cpp_mpc:=true` を使う。
+
 ## design
 
 処理の流れ・QP の定式化・各モジュールの責務・config の説明は [docs/spec/mpc-controller.md](../../../../../docs/spec/mpc-controller.md) を参照。

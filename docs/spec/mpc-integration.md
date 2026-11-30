@@ -188,6 +188,18 @@ make autoware-build
 - Python venv の作成（`/usr/bin/python3 -m venv`）
 - `requirements.txt` からの pip install（`numpy`, `matplotlib`, `osqp`, `scikit-image`, `PyYAML`）
 - スクリプトとデータの install
+- C++ 版（移植中）のコアライブラリとノード `mpc_controller_node` のビルド
+
+### Python 版と C++ 版の切り替え
+
+MPC は C++ への移植中で、`control/mpc.launch.xml` の `use_cpp_mpc` 引数で切り替える（既定 `false` = Python 版）。どちらもノード名は `mpc_controller` で、トピック・config ファイル・ROS パラメータは同じ。
+
+| `use_cpp_mpc` | 起動するもの | config の渡し方 |
+|---|---|---|
+| `false`（既定） | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 |
+| `true` | `mpc_controller_node`（C++） | ROS パラメータ `config_path` |
+
+`reference.launch.xml` からは渡していないので、C++ 版で走らせるときは `mpc.launch.xml` の `use_cpp_mpc` の既定値を `true` にする。C++ 版の設計と Python 版との違いは [mpc-controller.md](mpc-controller.md) を参照。
 
 ### config.yaml の確認・調整
 
