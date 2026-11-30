@@ -125,13 +125,13 @@ TEST(MpcSolver, InfeasibleProblemUsesPreviousControl)
   EXPECT_DOUBLE_EQ(actual.steering, expected_steering);
 }
 
-TEST(MpcSolver, KnownIssue_WpIdOffsetAccumulatesOnEveryRelaxation)
+TEST(MpcSolver, WpIdOffsetIsAppliedOncePerCycle)
 {
-  // Known issue (same as Python): wp_id_offset is added each time the problem is built.
-  // 6 builds from waypoint 2: 2 + 2 x 6.
+  // The problem is built 6 times (the first solve and 5 relaxed ones), but the horizon starts
+  // wp_id_offset waypoints ahead only once: 2 + 2.
   Fixture f(pose_outside_bounds);
   MpcSolver solver(make_params());
-  const int expected_wp_id = start_wp_id + wp_id_offset * 6;
+  const int expected_wp_id = start_wp_id + wp_id_offset;
 
   solver.solve(f.path, f.map, f.state);
 

@@ -75,7 +75,7 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
 }
 
 QpBuildResult MpcSolver::build_problem(
-  ReferencePath & path, const OccupancyGridMap & map, VehicleState & state, const int horizon,
+  ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, const int horizon,
   const double margin) const
 {
   const int nx_n = n_states * (horizon + 1);
@@ -92,9 +92,6 @@ QpBuildResult MpcSolver::build_problem(
   if (static_cast<int>(kappa_pred.size()) < horizon) {
     throw std::runtime_error("the horizon is longer than the previous solution");
   }
-
-  // Consider the control delay. Accumulates on every call, as in Python.
-  state.wp_id += params_.wp_id_offset;
 
   std::vector<MatrixEntry> a_entries;
   std::vector<double> uq(static_cast<std::size_t>(n_states * horizon), 0.0);
@@ -228,6 +225,8 @@ MpcSolverResult MpcSolver::solve(
   const int horizon =
     path.circular() ? params_.horizon : std::min(params_.horizon, path.size() - state.wp_id);
   state.spatial_state = to_spatial_state(path.get_waypoint(state.wp_id), state.pose);
+  // Start the horizon wp_id_offset waypoints ahead to compensate the control delay.
+  state.wp_id += params_.wp_id_offset;
 
   const double margin = safety_margin(params_.vehicle_width);
   QpBuildResult built = build_problem(path, map, state, horizon, margin);

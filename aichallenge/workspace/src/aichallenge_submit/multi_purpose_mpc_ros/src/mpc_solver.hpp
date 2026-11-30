@@ -76,9 +76,11 @@ class MpcSolver
 public:
   explicit MpcSolver(const MpcSolverParams & params);
 
-  // Computes the control for the current vehicle state. Updates wp_id / spatial_state of the
-  // state, the dynamic bounds of the path (obstacle avoidance) or the simple bounds table when the
-  // safety margin is relaxed, as the Python implementation does.
+  // Computes the control for the current vehicle state. Sets wp_id of the state to the first
+  // waypoint of the horizon (the current waypoint + wp_id_offset) and spatial_state to the state
+  // relative to the current waypoint. Updates the dynamic bounds of the path (obstacle avoidance)
+  // or the simple bounds table when the safety margin is relaxed, as the Python implementation
+  // does.
   MpcSolverResult solve(ReferencePath & path, const OccupancyGridMap & map, VehicleState & state);
 
   const MpcSolverParams & params() const { return params_; }
@@ -87,7 +89,7 @@ public:
 
 private:
   QpBuildResult build_problem(
-    ReferencePath & path, const OccupancyGridMap & map, VehicleState & state, int horizon,
+    ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, int horizon,
     double safety_margin) const;
   PathConstraintsResult compute_path_bounds(
     ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, int horizon,
