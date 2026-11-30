@@ -9,14 +9,7 @@ except:
     class ABC(object):
         __metaclass__ = ABCMeta
         pass
-import matplotlib.pyplot as plt
-import matplotlib.patches as plt_patches
 import math
-
-# Colors
-CAR = '#F1C40F'
-CAR_COLLIDING = '#FF0000'
-CAR_OUTLINE = '#B7950B'
 
 
 #########################
@@ -320,37 +313,6 @@ class SpatialBicycleModel(ABC):
         s_at_closest_wp = length_cum[wp_id]
 
         return s_at_closest_wp
-
-    def show(self, is_colliding: bool, ax):
-        """
-        Display car on the provided axis.
-        :param ax: Matplotlib axis object to plot on
-        """
-
-        # Get car's center of gravity
-        cog = (self.temporal_state.x, self.temporal_state.y)
-        # Get current angle with respect to x-axis
-        yaw = np.rad2deg(self.temporal_state.psi)
-
-        facecolor = CAR_COLLIDING if is_colliding else CAR
-
-        # Draw rectangle
-        car = plt_patches.Rectangle(cog, width=self.length, height=self.width,
-                                    angle=yaw, facecolor=facecolor,
-                                    edgecolor=CAR_OUTLINE, zorder=20)
-
-        # Shift center rectangle to match center of the car
-        car.set_x(car.get_x() - (self.length / 2 *
-                                 np.cos(self.temporal_state.psi) -
-                                 self.width / 2 *
-                                 np.sin(self.temporal_state.psi)))
-        car.set_y(car.get_y() - (self.width / 2 *
-                                 np.cos(self.temporal_state.psi) +
-                                 self.length / 2 *
-                                 np.sin(self.temporal_state.psi)))
-
-        # Add rectangle to provided axis
-        ax.add_patch(car)
 
     @abstractmethod
     def get_spatial_derivatives(self, state, input, kappa):

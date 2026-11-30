@@ -45,7 +45,6 @@ from multi_purpose_mpc_ros.core.utils import kmh_to_m_per_sec
 
 # Project
 from multi_purpose_mpc_ros.common import convert_to_namedtuple, file_exists
-from multi_purpose_mpc_ros.simulation_logger import SimulationLogger
 from multi_purpose_mpc_ros.exexution_stats import ExecutionStats
 
 
@@ -111,10 +110,6 @@ class MPCConfig:
 class MPCController(Node):
 
     PKG_PATH: str = get_package_share_directory('multi_purpose_mpc_ros') + "/"
-
-    SHOW_PLOT_ANIMATION = False
-    PLOT_RESULTS = False
-    ANIMATION_INTERVAL = 20
 
     KP = 100.0
 
@@ -651,7 +646,6 @@ class MPCController(Node):
 
     def _control(self):
         now = self.get_clock().now()
-        t = (now - self._t_start).nanoseconds / 1e9
         dt = (now - self._last_t).nanoseconds / 1e9
 
         self._last_t = now
@@ -689,15 +683,6 @@ class MPCController(Node):
                 self._car.update_reference_path(self._car.reference_path)
                 # 障害物回避のコリドー絞り込み用 waypoint 配列を更新。
                 self._update_waypoint_xy()
-
-            def plot_reference_path(car):
-                import matplotlib.pyplot as plt
-                import sys
-                fig, ax = plt.subplots(1, 1)
-                car.reference_path.show(ax)
-                plt.show()
-                sys.exit(1)
-            # plot_reference_path(self._car)
 
         if self.USE_OBSTACLE_AVOIDANCE and self._obstacles_updated:
             self._obstacles_updated = False
@@ -750,10 +735,6 @@ class MPCController(Node):
         # Publish control command
         self._publish_control_command(now, u, acc)
 
-        # Log states
-        self._sim_logger.log(self._car, u, t)
-        self._sim_logger.plot_animation(t, self._loop, False, u, self._mpc, self._car)
-
         # 約 0.25 秒ごとに予測結果を表示
         if (self._mpc.current_prediction is not None) and (self._loop % (self._mpc_cfg.control_rate // 4) == 0):
             self._publish_mpc_pred_marker(self._mpc.current_prediction[0], self._mpc.current_prediction[1]) # type: ignore
@@ -784,21 +765,17 @@ class MPCController(Node):
 
         # initialize control states
         self._control_rate = self.create_rate(self._mpc_cfg.control_rate)
-        self._sim_logger = SimulationLogger(
-            self.get_logger(),
-            self._car.temporal_state.x, self._car.temporal_state.y, self._cfg.sim_logger.animation_enabled, self.SHOW_PLOT_ANIMATION, self.PLOT_RESULTS, self.ANIMATION_INTERVAL) # type: ignore
 
         self._loop = 0
         self._last_acc = 0.0
         self._last_u = np.array([0.0, 0.0])
-        self._t_start = self.get_clock().now()
-        self._last_t = self._t_start
+        self._last_t = self.get_clock().now()
 
         self.get_logger().info("----------------------")
         self.get_logger().info("START!")
         self.get_logger().info("----------------------")
 
-        while rclpy.ok() and (not self._sim_logger.stop_requested()):
+        while rclpy.ok():
             self._control()
 
     def stop(self):
@@ -826,9 +803,6 @@ class MPCController(Node):
         self._command_pub.publish(zero_cmd)
 
         self.get_logger().warn(">> Stop Completed!")
-
-        # show results
-        self._sim_logger.show_results(self._car)
 
     @classmethod
     def in_pkg_share(cls, file_path: str) -> str:

@@ -2,10 +2,7 @@ from typing import Tuple
 import numpy as np
 import osqp
 from scipy import sparse
-import matplotlib.pyplot as plt
 
-# Colors
-PREDICTION = '#BA4A00'
 
 ##################
 # MPC Controller #
@@ -331,14 +328,3 @@ class MPC:
             y_pred.append(predicted_temporal_state.y)
 
         return x_pred, y_pred
-
-    def show_prediction(self, ax):
-        """
-        Display predicted car trajectory on the provided axis.
-        :param ax: Matplotlib axis object to plot on
-        """
-
-        if self.current_prediction is not None:
-            # ax.scatter(self.current_prediction[0], self.current_prediction[1],
-            #            c=PREDICTION, s=5)
-            ax.plot(self.current_prediction[0], self.current_prediction[1], c=PREDICTION)

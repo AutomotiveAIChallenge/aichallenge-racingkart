@@ -1,9 +1,6 @@
 common:
   save_config: false
 
-sim_logger:
-  animation_enabled: false
-
 map:
   # path from pkg share dir
   yaml_path: "env/final_ver3/occupancy_grid_map.yaml"
