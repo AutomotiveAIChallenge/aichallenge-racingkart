@@ -1,0 +1,228 @@
+#include "mpc_controller.hpp"
+#include "test_utils.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <optional>
+
+namespace multi_purpose_mpc_ros
+{
+namespace
+{
+using test::make_default_config;
+using test::make_odometry;
+using test::make_open_map;
+using test::make_straight_trajectory;
+using test::make_trajectory;
+using test::path_y;
+using test::waypoint_x;
+
+// Default config: 40 Hz, a_min = -1.6 m/s^2, a_max = 0.7 m/s^2, steering gain 1.639.
+constexpr std::int64_t control_period_ns = 25000000;  // 1 / 40 Hz
+constexpr double control_period = 0.025;
+constexpr double a_min = -1.6;
+constexpr double a_max = 0.7;
+constexpr double steering_gain = 1.639;
+// The velocity command decreases by a_min * dt per cycle after a stop request.
+constexpr double deceleration_per_cycle = a_min * control_period;  // -0.04 m/s
+
+// Vehicle on the straight path at waypoint 2, and 0.3 m to the left of it.
+const double vehicle_x = waypoint_x(2);
+const double vehicle_yaw = 0.0;
+constexpr double offset_to_left = 0.3;
+
+// Trajectory velocities (all below v_max = 20 km/h = 5.56 m/s).
+constexpr double cruise_velocity = 3.0;
+constexpr double fast_velocity = 5.0;
+
+// Controller created at t = 0 and run every control period.
+class Driver
+{
+public:
+  Driver(const MpcControllerConfig & config, const double trajectory_velocity)
+  : trajectory_(make_straight_trajectory(trajectory_velocity)),
+    controller_(MpcController::create(
+      config, make_open_map(), trajectory_, make_odometry(vehicle_x, path_y, vehicle_yaw, 0.0),
+      rclcpp::Time(0)))
+  {
+  }
+
+  ControlResult run(
+    const double vehicle_speed, const bool control_enabled = true,
+    const double lateral_offset = 0.0)
+  {
+    stamp_ns_ += control_period_ns;
+    const auto odometry =
+      make_odometry(vehicle_x, path_y + lateral_offset, vehicle_yaw, vehicle_speed);
+    return controller_->run(odometry, trajectory_, rclcpp::Time(stamp_ns_), control_enabled);
+  }
+
+  MpcController & controller() { return *controller_; }
+
+private:
+  autoware_auto_planning_msgs::msg::Trajectory trajectory_;
+  std::optional<MpcController> controller_;
+  std::int64_t stamp_ns_{0};
+};
+
+TEST(MpcController, CreateFailsWhenTrajectoryIsTooShort)
+{
+  // 0.4 m (< resolution 0.5 m) is too short to build the reference path.
+  const auto too_short_trajectory =
+    make_trajectory({{2.0, path_y}, {2.4, path_y}}, cruise_velocity);
+  const auto odometry = make_odometry(2.0, path_y, vehicle_yaw, 0.0);
+
+  const auto actual = MpcController::create(
+    make_default_config(), make_open_map(), too_short_trajectory, odometry, rclcpp::Time(0));
+
+  EXPECT_FALSE(actual.has_value());
+}
+
+TEST(MpcController, AccelerationIsClippedToAMax)
+{
+  // 100 x (3 - 0) m/s^2 is clipped to a_max.
+  Driver driver(make_default_config(), cruise_velocity);
+  const double stopped = 0.0;
+  const float expected = static_cast<float>(a_max);
+
+  const ControlResult actual = driver.run(stopped);
+
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, expected);
+}
+
+TEST(MpcController, AccelerationIsClippedToAMin)
+{
+  // 100 x (3 - 5) m/s^2 is clipped to a_min.
+  Driver driver(make_default_config(), cruise_velocity);
+  const double faster_than_reference = 5.0;
+  const float expected = static_cast<float>(a_min);
+
+  const ControlResult actual = driver.run(faster_than_reference);
+
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, expected);
+}
+
+TEST(MpcController, AccelerationLowPassMovesHalfwayWithGainHalf)
+{
+  // The previous acceleration is 0 at the start: 0 + (0.7 - 0) x 0.5.
+  MpcControllerConfig config = make_default_config();
+  config.accel_low_pass_gain = 0.5;
+  Driver driver(config, cruise_velocity);
+  const double stopped = 0.0;
+  const float expected = 0.35F;
+
+  const ControlResult actual = driver.run(stopped);
+
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, expected);
+}
+
+TEST(MpcController, StopRequestDecreasesVelocityCommandByAMinPerCycle)
+{
+  Driver driver(make_default_config(), cruise_velocity);
+  const double vehicle_speed = cruise_velocity;
+  const double speed_before_stop = driver.run(vehicle_speed).command_raw.longitudinal.speed;
+  const double expected = speed_before_stop + deceleration_per_cycle;
+
+  const ControlResult actual = driver.run(vehicle_speed, false);
+
+  EXPECT_NEAR(actual.command_raw.longitudinal.speed, expected, 1e-6);
+}
+
+TEST(MpcController, StopRequestGivesZeroVelocityCommandBelowThreshold)
+{
+  // With v_max = 1 km/h (0.28 m/s) the previous command is below the 0.5 m/s stop threshold.
+  MpcControllerConfig config = make_default_config();
+  config.v_max_kmh = 1.0;
+  Driver driver(config, cruise_velocity);
+  const double vehicle_speed = 0.2;
+  driver.run(vehicle_speed);
+  const float expected = 0.0F;
+
+  const ControlResult actual = driver.run(vehicle_speed, false);
+
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.speed, expected);
+}
+
+TEST(MpcController, SteeringGainIsAppliedOnlyToCommand)
+{
+  Driver driver(make_default_config(), cruise_velocity);
+  const double vehicle_speed = cruise_velocity;
+
+  const ControlResult actual = driver.run(vehicle_speed, true, offset_to_left);
+
+  ASSERT_NE(actual.command_raw.lateral.steering_tire_angle, 0.0F);
+  EXPECT_NEAR(
+    actual.command.lateral.steering_tire_angle,
+    actual.command_raw.lateral.steering_tire_angle * steering_gain, 1e-6);
+}
+
+TEST(MpcController, PredictionMarkerIsCreatedEveryTenCycles)
+{
+  // floor(40 Hz / 4) = 10 cycles (about 0.25 s).
+  Driver driver(make_default_config(), cruise_velocity);
+  const int marker_interval = 10;
+
+  for (int cycle = 1; cycle <= marker_interval; ++cycle) {
+    const ControlResult actual = driver.run(cruise_velocity);
+
+    EXPECT_EQ(actual.prediction_marker.has_value(), cycle == marker_interval) << "cycle " << cycle;
+  }
+}
+
+TEST(MpcController, ReferencePathIsRebuiltEveryHundredCycles)
+{
+  Driver driver(make_default_config(), cruise_velocity);
+  const int rebuild_interval = 100;
+
+  for (int cycle = 1; cycle <= rebuild_interval; ++cycle) {
+    const ControlResult actual = driver.run(cruise_velocity);
+
+    EXPECT_EQ(actual.path_rebuilt, cycle == rebuild_interval) << "cycle " << cycle;
+  }
+}
+
+TEST(MpcController, KnownIssue_VMaxUpdateKeepsKmhValueForDeceleration)
+{
+  // Known issue (same as Python): after v_max is changed to 10 km/h (2.78 m/s), the deceleration
+  // limit keeps the value 10 as m/s, so a command of about 5 m/s is not clipped to 2.78 m/s.
+  Driver driver(make_default_config(), fast_velocity);
+  const double vehicle_speed = fast_velocity;
+  const double speed_before_stop = driver.run(vehicle_speed).command_raw.longitudinal.speed;
+  TuningUpdate update;
+  update.v_max_kmh = 10.0;
+  driver.controller().update_tuning(update);
+  const double expected = speed_before_stop + deceleration_per_cycle;
+
+  const ControlResult actual = driver.run(vehicle_speed, false);
+
+  EXPECT_NEAR(actual.command_raw.longitudinal.speed, expected, 1e-6);
+}
+
+TEST(MpcController, YawFromQuaternionOfRotationAroundZ)
+{
+  const double yaw = 0.5;
+  const double qz = std::sin(yaw / 2.0);
+  const double qw = std::cos(yaw / 2.0);
+  const double expected = yaw;
+
+  const double actual = yaw_from_quaternion(0.0, 0.0, qz, qw);
+
+  EXPECT_NEAR(actual, expected, 1e-12);
+}
+
+TEST(MpcController, YawFromQuaternionAtPitchOfNinetyDegrees)
+{
+  // Pitch = +90 deg (sarg = 1): the gimbal-lock branch 2 atan2(qy, qx) = 2 x pi / 2.
+  const double qy = std::sqrt(0.5);
+  const double qw = std::sqrt(0.5);
+  const double expected = pi;
+
+  const double actual = yaw_from_quaternion(0.0, qy, 0.0, qw);
+
+  EXPECT_NEAR(actual, expected, 1e-12);
+}
+
+}  // namespace
+}  // namespace multi_purpose_mpc_ros

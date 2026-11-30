@@ -35,6 +35,30 @@ rclcpp_components_register_node(${PROJECT_NAME}_ros
 )
 
 if(BUILD_TESTING)
+  # Unit tests of the core logic
+  foreach(name IN ITEMS
+    geometry
+    mpc_controller
+    mpc_solver
+    occupancy_grid_map
+    osqp_solver
+    path_constraints
+    reference_path
+    spatial_bicycle_model
+    v2x_vehicle_tracker
+  )
+    ament_auto_add_gtest(test_${name} test/test_${name}.cpp)
+    target_include_directories(test_${name} PRIVATE src test)
+    target_link_libraries(test_${name} ${PROJECT_NAME})
+  endforeach()
+
+  # Unit tests of the node layer (file IO and statistics)
+  foreach(name IN ITEMS config_loader execution_stats)
+    ament_auto_add_gtest(test_${name} test/test_${name}.cpp)
+    target_include_directories(test_${name} PRIVATE src)
+    target_link_libraries(test_${name} ${PROJECT_NAME}_ros)
+  endforeach()
+
   ament_auto_add_gtest(test_golden_equivalence test/test_golden_equivalence.cpp)
   target_compile_definitions(test_golden_equivalence PRIVATE
     MPC_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
