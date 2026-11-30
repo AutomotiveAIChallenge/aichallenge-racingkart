@@ -20,7 +20,7 @@ obstacles:
   radius: 1.25
 
 reference_path:
-  update_by_topic: false # When true, 'circle' must be false
+  update_by_topic: true
   # path from pkg share dir
   # csv_path: ""
   csv_path: "env/kashiwanoha/traj_mincurv.csv"
