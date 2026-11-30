@@ -12,8 +12,6 @@ ament_python_install_package(${PROJECT_NAME}
 install(PROGRAMS
   scripts/run_mpc_controller.bash
   scripts/mpc_controller
-  scripts/publish_initialpose
-  scripts/publish_initialpose_gnss
   DESTINATION lib/${PROJECT_NAME}
 )
 
