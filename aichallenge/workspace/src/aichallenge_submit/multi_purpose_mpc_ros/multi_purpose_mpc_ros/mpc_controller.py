@@ -785,7 +785,7 @@ class MPCController(Node):
         self.get_logger().warn("----------------------")
 
         # trajectory 受信前にエラー等で停止した場合、MPC/車両モデルが
-        # 未構築(None)。制御ループや結果表示は行わず、停止指令だけ出して戻る。
+        # 未構築(None)。制御ループは行わず、停止指令だけ出して戻る。
         if self._mpc is None or self._car is None:
             zero_cmd = self._create_ackerman_control_command(
                 self.get_clock().now(), [0.0, 0.0], 0.0)
