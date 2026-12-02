@@ -261,6 +261,23 @@ TEST(MpcController, VMaxUpdateKeepsReferenceVelocityOfTrajectory)
   EXPECT_DOUBLE_EQ(actual.solver.problem.q[index_of_v0_cost], expected);
 }
 
+TEST(MpcController, SteeringGainUpdateRescalesSteeringRateLimit)
+{
+  // The last upper bound of the QP is the steering change per cycle,
+  // steer_rate_max / gain / control_rate.
+  const MpcControllerConfig config = make_default_config();
+  Driver driver(config, cruise_velocity);
+  const double new_gain = 2.0;
+  TuningUpdate update;
+  update.steering_tire_angle_gain_var = new_gain;
+  driver.controller().update_tuning(update);
+  const double expected = config.steer_rate_max / new_gain / config.control_rate;
+
+  const ControlResult actual = driver.run(cruise_velocity);
+
+  EXPECT_NEAR(actual.solver.problem.u.back(), expected, 1e-12);
+}
+
 TEST(MpcController, ApplyTuningWritesOnlySetValuesToConfig)
 {
   // v_max stays in km/h in the config; the values that are not set keep the config values.

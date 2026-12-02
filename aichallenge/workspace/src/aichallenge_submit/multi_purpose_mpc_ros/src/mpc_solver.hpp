@@ -103,7 +103,8 @@ public:
     const ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state);
 
   const MpcSolverParams & params() const { return params_; }
-  // Parameters that can be changed at run time (v_max, ay_max, wp_id_offset, q, r, qn).
+  // Parameters that can be changed at run time (v_max, ay_max, max_steering_rate, wp_id_offset,
+  // q, r, qn).
   void set_params(const MpcSolverParams & params) { params_ = params; }
 
 private:

@@ -348,6 +348,8 @@ void MpcController::update_tuning(const TuningUpdate & update)
   }
   if (update.steering_tire_angle_gain_var) {
     config_.steering_tire_angle_gain_var = *update.steering_tire_angle_gain_var;
+    // The rate limit of the MPC depends on the gain (see create_solver_params).
+    params.max_steering_rate = config_.steer_rate_max / config_.steering_tire_angle_gain_var;
   }
   for (std::size_t i = 0; i < update.q.size(); ++i) {
     if (update.q[i]) {
