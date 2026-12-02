@@ -2,10 +2,7 @@ from typing import Tuple
 import numpy as np
 import osqp
 from scipy import sparse
-import matplotlib.pyplot as plt
 
-# Colors
-PREDICTION = '#BA4A00'
 
 ##################
 # MPC Controller #
@@ -13,7 +10,7 @@ PREDICTION = '#BA4A00'
 
 class MPC:
     def __init__(self, model, N, Q, R, QN, StateConstraints, InputConstraints,
-                 ay_max, max_steering_rate, wp_id_offset, use_obstacle_avoidance, use_path_constraints_topic, use_max_kappa_pred=True):
+                 ay_max, max_steering_rate, wp_id_offset, use_obstacle_avoidance, use_max_kappa_pred=True):
         """
         Constructor for the Model Predictive Controller.
         :param model: bicycle model object to be controlled
@@ -26,7 +23,6 @@ class MPC:
         :param ay_max: maximum allowed lateral acceleration in curves
         :param wp_id_offset: offset for waypoint id to consider control delay
         :param use_obstacle_avoidance: flag to enable obstacle avoidance
-        :param use_path_constraints_topic: flag to use path constraints from topic
         :param max_steering_rate: maximum allowed steering rate in rad/s
         """
         # 既存の初期化パラメータ
@@ -36,7 +32,6 @@ class MPC:
         self.QN = QN
         self.wp_id_offset = wp_id_offset
         self.use_obstacle_avoidance = use_obstacle_avoidance
-        self.use_path_constraints_topic = use_path_constraints_topic
         self.model = model
         self.nx = self.model.n_states
         self.nu = 2
@@ -143,7 +138,7 @@ class MPC:
             umax_dyn[self.nu*n] = min(vmax_dyn, umax_dyn[self.nu*n])
 
         # Update path constraints
-        if self.use_obstacle_avoidance and not self.use_path_constraints_topic:
+        if self.use_obstacle_avoidance:
             ub, lb, _ = self.model.reference_path.update_path_constraints(
                 self.model.wp_id + 1,
                 [self.model.temporal_state.x, self.model.temporal_state.y, self.model.temporal_state.psi],
@@ -333,14 +328,3 @@ class MPC:
             y_pred.append(predicted_temporal_state.y)
 
         return x_pred, y_pred
-
-    def show_prediction(self, ax):
-        """
-        Display predicted car trajectory on the provided axis.
-        :param ax: Matplotlib axis object to plot on
-        """
-
-        if self.current_prediction is not None:
-            # ax.scatter(self.current_prediction[0], self.current_prediction[1],
-            #            c=PREDICTION, s=5)
-            ax.plot(self.current_prediction[0], self.current_prediction[1], c=PREDICTION)

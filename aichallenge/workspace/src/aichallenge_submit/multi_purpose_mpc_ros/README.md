@@ -21,17 +21,11 @@ colcon build --symlink-install --allow-overriding gyro_odometer \
 ros2 run multi_purpose_mpc_ros run_mpc_controller.bash
 ```
 
-### MPC シミュレーション
-```bash
-ros2 run multi_purpose_mpc_ros run_mpc_simulation.bash
-```
+## design
 
-### まとめて起動（コントローラー + シミュレーション）
-```bash
-ros2 launch multi_purpose_mpc_ros test.launch.xml
-```
+処理の流れ・QP の定式化・各モジュールの責務・config の説明は [docs/spec/mpc-controller.md](../../../../../docs/spec/mpc-controller.md) を参照。
 
-### Attribution
+## Attribution
 This repository includes code derived from:
 
 Multi-Purpose-MPC  

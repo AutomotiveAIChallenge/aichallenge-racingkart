@@ -152,7 +152,6 @@ eval イメージビルド時にこのディレクトリ全体が提出 tar.gz �
 | `imu_gnss_poser` | IMU + GNSS 融合による自己位置初期化 |
 | `laserscan_generator` | LiDAR スキャン生成 |
 | `multi_purpose_mpc_ros` | MPC 制御器（Python） |
-| `multi_purpose_mpc_ros_msgs` | MPC 制御器用カスタムメッセージ |
 | `path_to_trajectory` | パスを Trajectory に変換 |
 | `pilot_net_controller` | カメラ画像入力の学習ベース制御器（Python） |
 | `racing_kart_description` | カート URDF / パラメータ |

@@ -1,8 +1,10 @@
 # multi_purpose_mpc_ros インテグレーション設計
 
-> 仕様ドキュメント（現仕様の正）。最終確認: 2026-06-14。文書運用方針は [docs/README.md](../README.md) を参照。
+> 仕様ドキュメント（現仕様の正）。最終確認: 2026-11-30。文書運用方針は [docs/README.md](../README.md) を参照。
 
 作成日: 2026-02-10
+
+MPC コントローラの内部設計（処理の流れ・QP の定式化・各モジュールの責務・config）は [mpc-controller.md](mpc-controller.md) を参照。
 
 ## 概要
 
@@ -61,9 +63,10 @@ reference.launch.xml (aichallenge_submit_launch)
 | トピック名 | 型 | 備考 |
 |-----------|-----|------|
 | `/localization/kinematic_state` | Odometry | **既存と同一** |
-| `planning/scenario_planning/trajectory` | Trajectory | 相対パス。`update_by_topic: true` 時のみ使用 |
+| `planning/scenario_planning/trajectory` | Trajectory | 相対パス。参照パスと参照速度の取得元 |
 | `control/control_mode_request_topic` | Bool | 制御有効/無効 |
 | `/control/mpc/stop_request` | Empty | 停止要求 |
+| `/v2x/vehicle_positions` | V2XVehiclePositionArray | 他車両位置。`use_obstacle_avoidance=true` 時のみ使用 |
 
 **出力:**
 | トピック名 | 型 | 備考 |
@@ -75,15 +78,10 @@ reference.launch.xml (aichallenge_submit_launch)
 
 ### 経路参照の方式
 
-MPC コントローラは参照パスの取得方法を2種類持つ。
+MPC コントローラは `simple_trajectory_generator` が出力する Trajectory トピックから参照パスを取得し、内部で参照パスを再構成する（約 100 制御周期ごとに再構築）。
 
-1. **CSV ファイルから直接読み込み**（`reference_path.update_by_topic: false`、デフォルト）
-   - `config.yaml` の `reference_path.csv_path` で指定
-   - 独自の occupancy grid map と最適化済み経路ファイルを使用
-   - `simple_trajectory_generator` は不要
-
-2. **Trajectory トピック経由**（`reference_path.update_by_topic: true`）
-   - `simple_trajectory_generator` と同じ経路を動的に受け取り、内部で参照パスを再構成する
+- 参照速度は Trajectory の `longitudinal_velocity_mps` を使う。速度を変えたい場合は `simple_trajectory_generator` の CSV を編集する
+- 走行可能幅（経路の左右の制約）は MPC が持つ occupancy grid map から計算する
 
 ## 統合方針
 
@@ -91,15 +89,15 @@ MPC コントローラは参照パスの取得方法を2種類持つ。
 
 `control_method` launch 引数で `mpc` / `pure_pursuit` / `tiny_lidar_net` / `pilot_net` / `joycon` を選択できる。デフォルトは `mpc`。各コントローラは `<group if="...">` 内の `<include ... control/<name>.launch.xml>` で起動する（インライン `<node>` ではない）。
 
-MPC コントローラは独自の参照パスと occupancy grid map を持ち、これが経路幅制限・速度プロファイルの制約計算に不可欠なため、MPC モードでは `simple_trajectory_generator` の軌跡入力を使用しない（`update_by_topic: false`）。
+MPC コントローラは `simple_trajectory_generator` の軌跡入力を参照パスとして使い、MPC が持つ occupancy grid map から経路幅制限を計算する。
 
 ```
 統合後:
 
   [Planning]
   ┌──────────────────────────────────┐
-  │ simple_trajectory_generator      │ ← そのまま残す
-  │   出力: /planning/scenario_      │    （pure_pursuit モードで使用）
+  │ simple_trajectory_generator      │ ← mpc / pure_pursuit モードで使用
+  │   出力: /planning/scenario_      │
   │         planning/trajectory      │
   └──────────────────────────────────┘
 
@@ -107,10 +105,12 @@ MPC コントローラは独自の参照パスと occupancy grid map を持ち�
   ┌──────────────────────────────────┐
   │ <include control/mpc.launch.xml> │
   │   mpc_controller (40Hz)          │
-  │   独自CSV参照パス + occupancy map│
+  │   参照パス + occupancy map       │
   │   入力:                          │
   │     /localization/kinematic_     │
   │       state (Odometry)           │
+  │     /planning/scenario_planning/ │
+  │       trajectory                 │
   │   出力:                          │
   │     /control/command/control_cmd │
   │     /mpc/prediction (可視化)     │
@@ -139,7 +139,7 @@ MPC コントローラは独自の参照パスと occupancy grid map を持ち�
 
 | 値 | コントローラ | 経路ソース | 用途 |
 |----|------------|-----------|------|
-| `mpc` (デフォルト) | `mpc_controller` | MPC 独自 CSV | 本番走行・タイムアタック |
+| `mpc` (デフォルト) | `mpc_controller` | `simple_trajectory_generator` | 本番走行・タイムアタック |
 | `pure_pursuit` | `simple_pure_pursuit` | `simple_trajectory_generator` | デバッグ・比較検証 |
 | `tiny_lidar_net` | `tiny_lidar_net_controller` | LiDAR 直接 | E2E 学習ベース走行 |
 | `pilot_net` | `pilot_net_controller` | — | パイロットネット走行 |
@@ -150,14 +150,14 @@ MPC コントローラは独自の参照パスと occupancy grid map を持ち�
 | ノード | 変更 |
 |--------|------|
 | `simple_pure_pursuit` | **残す**（`control_method=pure_pursuit` で使用） |
-| `simple_trajectory_generator` | **残す**（`pure_pursuit` モードで使用） |
+| `simple_trajectory_generator` | **残す**（`mpc` / `pure_pursuit` モードで使用） |
 | `mpc_controller` | **新規追加**（`control_method=mpc` で使用、デフォルト） |
 
 ## 実装済み状態の確認
 
 ### パッケージ配置
 
-`multi_purpose_mpc_ros` と `multi_purpose_mpc_ros_msgs` はすでに `aichallenge_submit/` 配下に存在する。手動でのクローンや移動は不要。
+`multi_purpose_mpc_ros` はすでに `aichallenge_submit/` 配下に存在する。手動でのクローンや移動は不要。
 
 ```
 aichallenge/workspace/src/aichallenge_submit/
@@ -166,7 +166,6 @@ aichallenge/workspace/src/aichallenge_submit/
 ├── simple_trajectory_generator/
 ├── tiny_lidar_net_controller/
 ├── multi_purpose_mpc_ros/          # ← 統合済み
-├── multi_purpose_mpc_ros_msgs/     # ← 統合済み
 └── ...（その他既存パッケージ）
 ```
 
@@ -185,37 +184,23 @@ aichallenge/workspace/src/aichallenge_submit/
 make autoware-build
 ```
 
-ビルドで行われること:
-1. `multi_purpose_mpc_ros_msgs` のメッセージ型生成（`AckermannControlBoostCommand.msg`, `PathConstraints.msg`, `BorderCells.msg`）
-2. `multi_purpose_mpc_ros` のビルド:
-   - C++ ライブラリ/ノード（`boost_commander`）のビルド
-   - Python venv の作成（`/usr/bin/python3 -m venv`）
-   - `requirements.txt` からの pip install（`numpy`, `pandas`, `matplotlib`, `osqp`, `scikit-image`, `PyYAML`）
-   - スクリプトとデータの install
-
-**ビルド依存関係の順序:**
-```
-autoware_auto_control_msgs（Autoware underlay に存在）
-  → multi_purpose_mpc_ros_msgs
-    → multi_purpose_mpc_ros
-```
-
-colcon が自動解決するため、特別な指定は不要。
+ビルドで行われること（`multi_purpose_mpc_ros`）:
+- Python venv の作成（`/usr/bin/python3 -m venv`）
+- `requirements.txt` からの pip install（`numpy`, `matplotlib`, `osqp`, `scikit-image`, `PyYAML`）
+- スクリプトとデータの install
 
 ### config.yaml の確認・調整
 
-MPC の config ファイル: `multi_purpose_mpc_ros/config/config.yaml`
+MPC の config ファイル: `multi_purpose_mpc_ros/config/config.yaml`（`track:=kashiwanoha` のときは `config_kashiwanoha.yaml`）
 
 | 設定項目 | 現在の値 | 確認事項 |
 |---------|---------|---------|
-| `map.yaml_path` | `env/final_ver3/occupancy_grid_map.yaml` | 占有格子地図が存在するか |
-| `reference_path.csv_path` | `env/final_ver3/traj_mincurv.csv` | 最適化済み経路が存在するか |
-| `reference_path.update_by_topic` | `false` | CSV 直接読み込みモード（推奨） |
+| `map.yaml_path` | `data/occupancy_grid_map.yaml` | 占有格子地図が存在するか |
+| `reference_path.circular` | `true` | Trajectory が閉ループか（閉ループ→true / 開経路→false） |
 | `mpc.steering_tire_angle_gain_var` | `1.639` | 実機値。sim では `1.50` が必要かも |
-| `mpc.v_max` | `20.0` | 速度プリセット（中速）。環境に合わせて調整 |
-| `obstacles.csv_path` | `""` | 空 = トピック購読モード（障害物回避が off なので影響なし） |
+| `mpc.v_max` | `20.0` | 速度の上限。参照速度は Trajectory の速度を使う |
 
-**コースが変更された場合**（例: 新しい lanelet2_map.osm が配布された場合）は、「事前準備」セクションの手順に従って OGM と経路を再生成する。
+**コースが変更された場合**（例: 新しい lanelet2_map.osm が配布された場合）は、「事前準備」セクションの手順に従って OGM を再生成する。
 
 ### 動作確認
 
@@ -270,7 +255,6 @@ tar tf submit/aichallenge_submit.tar.gz | grep multi_purpose_mpc
 以下のエントリが含まれていれば OK:
 ```
 aichallenge_submit/multi_purpose_mpc_ros/
-aichallenge_submit/multi_purpose_mpc_ros_msgs/
 ```
 
 ### 変更ファイルまとめ
@@ -278,7 +262,6 @@ aichallenge_submit/multi_purpose_mpc_ros_msgs/
 | ファイル | 内容 |
 |---------|------|
 | `aichallenge_submit/multi_purpose_mpc_ros/` | 統合済み（in-tree） |
-| `aichallenge_submit/multi_purpose_mpc_ros_msgs/` | 統合済み（in-tree） |
 | `reference.launch.xml` | `control_method` 引数（デフォルト `mpc`）、各コントローラを `<include control/<name>.launch.xml>` で起動 |
 
 ### 将来の改善項目（今回はスコープ外）
@@ -286,28 +269,12 @@ aichallenge_submit/multi_purpose_mpc_ros_msgs/
 - sim/実機での `steering_tire_angle_gain_var` 切り替え（config 分離 or launch param override）
 - 速度プリセットの launch arg 化
 - 障害物回避の有効化（`use_obstacle_avoidance=true`）
-- `boost_commander` ノードの統合（`use_boost_acceleration=true` 時）
-- `path_constraints_provider` ノードの統合（高度な障害物回避）
 
-## 事前準備: MPC 用地図・経路データの生成
+## 事前準備: MPC 用地図データの生成
 
-MPC コントローラはノード起動時にファイルを読み込むだけで、実行時に計算は行わない。**コースが変わった場合はこの手順で再生成が必要**。
+MPC コントローラはノード起動時に occupancy grid map を読み込み、走行可能幅の計算に使う。**コースが変わった場合はこの手順で再生成が必要**。参照パスと参照速度は `simple_trajectory_generator` の CSV から与えるため、MPC 用の経路ファイルは不要。
 
-現在は `env/final_ver3/` に計算済みのファイルが格納されており、同じコースであればそのまま使える。
-
-### データ生成フロー
-
-```
-lanelet2_map.osm（コース地図）
-    │
-    ▼  Step 1: lanelet2_to_ogm
-occupancy_grid_map.pgm + .yaml（占有格子地図）
-    │
-    ▼  Step 2: global_racetrajectory_optimization
-traj_mincurv.csv（最適化済み経路）
-```
-
-### Step 1: Occupancy Grid Map の生成
+### Occupancy Grid Map の生成
 
 lanelet2 形式の地図（`.osm`）から占有格子地図を生成する。
 
@@ -327,59 +294,14 @@ make
 - `occupancy_grid_map.pgm` — コースの壁・境界を表現した画像ファイル
 - `occupancy_grid_map.yaml` — 解像度・原点座標の定義
 
-### Step 2: 最適化済み経路の生成
+生成したファイルを `multi_purpose_mpc_ros/data/`（デフォルトのコース）または `multi_purpose_mpc_ros/data/<コース名>/` に配置し、config の `map.yaml_path` を更新する。
 
-occupancy grid map 上で最適走行ラインを計算する。
-
-**ツール**: https://github.com/TUMFTM/global_racetrajectory_optimization
-
-最適化基準を選択して経路を生成する。`env/preliminary/` に3種類の結果が残っている：
-
-| ファイル | 最適化基準 |
-|---------|-----------|
-| `optimized_traj_mincurv.csv` | 最小曲率（カーブが緩やかなライン） |
-| `optimized_traj_shortest.csv` | 最短距離 |
-| `optimized_traj_mintime.csv` | 最小時間（最速ライン） |
-
-**出力フォーマット** (`traj_mincurv.csv`):
-```
-s_m, x_m, y_m, psi_rad, kappa_radpm, vx_mps, ax_mps2
-（距離, x座標, y座標, ヨー角, 曲率, 速度, 加速度）
-```
-
-### Step 3: env/ ディレクトリへの配置
-
-生成したファイルを `multi_purpose_mpc_ros/env/<バージョン名>/` に配置し、`config.yaml` のパスを更新する。
-
-```yaml
-# config.yaml
-map:
-  yaml_path: "env/<バージョン名>/occupancy_grid_map.yaml"
-
-reference_path:
-  csv_path: "env/<バージョン名>/traj_mincurv.csv"
-```
-
-### 現在の env/ ディレクトリ構成
+### 現在の data/ ディレクトリ構成
 
 ```
-env/
-├── preliminary/     # 初期版（3種類の最適化軌跡あり）
-├── final/           # 決勝版 v1
-├── final_ver2/      # 決勝版 v2
-├── final_ver3/      # 決勝版 v3 ← 現在 config.yaml で参照中
-├── final_ver4/      # 決勝版 v4
-├── official/        # 公式版（軌跡なし、地図のみ）
-└── others/          # 補助データ（ウェイポイント、障害物 CSV 等）
-```
-
-### ウェイポイント作成補助ツール
-
-`env/create_waypoints.py` を使うと、occupancy grid map を GUI で表示しマウスクリックでウェイポイントを打てる。軌跡最適化ツールの入力用。
-
-```bash
-cd multi_purpose_mpc_ros/env/<バージョン名>   # 例: final_ver3（occupancy_grid_map.yaml を含む版を選ぶ）
-python3 ../create_waypoints.py               # 要: matplotlib, pyyaml
+data/
+├── occupancy_grid_map.pgm / .yaml  # デフォルトのコース ← config.yaml で参照中
+└── kashiwanoha/                    # 柏の葉 ← config_kashiwanoha.yaml で参照中
 ```
 
 ## 注意事項
@@ -391,7 +313,7 @@ python3 ../create_waypoints.py               # 要: matplotlib, pyyaml
 | 入力: Odometry | **完全一致** | `/localization/kinematic_state` |
 | 出力: 制御指令 | **完全一致** | `/control/command/control_cmd` |
 | 出力: 制御指令（raw）| **完全一致** | `/control/command/control_cmd_raw` |
-| Planning → Control | **不要** | MPC は独自 CSV を使う（`update_by_topic: false`） |
+| Planning → Control | **必要** | MPC は `/planning/scenario_planning/trajectory` を参照パスに使う |
 
 トピックインタフェースの互換性は高く、**リマップは不要**。
 
@@ -408,41 +330,10 @@ MPC パッケージは CMakeLists.txt 内で Python 仮想環境を作成する�
 
 ### 障害物回避
 
-MPC コントローラは障害物回避機能を内蔵しているが、**今回の統合ではデフォルトで無効**（`use_obstacle_avoidance=false`）。将来的に必要になったら有効化できる。
+MPC コントローラは V2X で受け取った他車両を避ける機能を内蔵しているが、**デフォルトで無効**（`use_obstacle_avoidance=false`）。
 
-**障害物情報の取得方法は2つ:**
-
-1. **CSV ファイルから静的障害物を読み込み**
-   ```yaml
-   # config.yaml
-   obstacles:
-     csv_path: "maps/occupancy_grid_map_obstacles.csv"  # 空でなければCSVモード
-     radius: 1.25  # 障害物の半径 [m]
-   ```
-   - `create_waypoints.py --obs` で GUI 上から障害物座標を手動で作成
-   - `ObstacleManager` が occupancy grid map に障害物を追加し、MPC の制約計算で回避
-
-2. **トピック経由で動的障害物を受け取り**
-   ```yaml
-   # config.yaml
-   obstacles:
-     csv_path: ""  # 空にするとトピック購読モード
-     radius: 1.25
-   ```
-   - `/aichallenge/objects`（`Float64MultiArray`）から障害物座標を受け取る
-   - データフォーマット: `[x, y, ?, ?, x, y, ?, ?, ...]`（4要素ずつ、x/y を使用）
-   - 更新のたびに occupancy grid map をリセット → 障害物再配置 → 経路制約を再計算
-
-**さらに高度な回避（オプション）:**
-
-`path_constraints_provider` ノードを別途起動すると、障害物を考慮した経路の上下限制約（`PathConstraints`, `BorderCells`）を MPC に提供できる。
-
-```yaml
-# config.yaml
-reference_path:
-  use_path_constraints_topic: true   # PathConstraints トピックを購読
-  use_border_cells_topic: true       # BorderCells トピックを購読
-```
+- `/v2x/vehicle_positions`（`V2XVehiclePositionArray`）から他車両の位置を受け取り、将来位置を予測して円形の障害物として occupancy grid map に追加する
+- 障害物を追加した occupancy grid map から経路の上下限制約を再計算し、MPC の状態制約として回避する
 
 **有効化する場合の launch 変更:**
 ```xml
@@ -451,7 +342,7 @@ reference_path:
 
 ### 提出ファイルへの影響
 
-`create_submit_file.bash` で `aichallenge_submit` 以下を tar.gz にまとめるため、`multi_purpose_mpc_ros` と `multi_purpose_mpc_ros_msgs` が `aichallenge_submit/` 配下にある必要がある。
+`create_submit_file.bash` で `aichallenge_submit` 以下を tar.gz にまとめるため、`multi_purpose_mpc_ros` が `aichallenge_submit/` 配下にある必要がある。
 
 ## まとめ
 
@@ -461,7 +352,7 @@ reference_path:
 | デフォルト | `mpc`（MPC コントローラ） |
 | 切り替え | `pure_pursuit` / `tiny_lidar_net` / `pilot_net` / `joycon` |
 | トピック互換 | 入出力ともに一致、リマップ不要 |
-| 経路参照 | MPC: 独自 CSV / Pure Pursuit: `simple_trajectory_generator` |
+| 経路参照 | MPC / Pure Pursuit ともに `simple_trajectory_generator` |
 | MPC 起動方式 | `<include control/mpc.launch.xml>` 経由（インライン node ではない） |
 | パッケージ配置 | `aichallenge_submit/` 配下に統合済み（追加作業不要） |
 | ビルド注意 | Python venv 作成（pip install）によるビルド時間増加 |
