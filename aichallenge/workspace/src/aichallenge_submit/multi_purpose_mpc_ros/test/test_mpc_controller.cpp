@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace multi_purpose_mpc_ros
 {
@@ -213,6 +214,94 @@ TEST(MpcController, MarkersUseFrameOfTrajectory)
   EXPECT_EQ(reference_path_marker.markers.front().header.frame_id, trajectory_frame);
 }
 
+// ---- V2X obstacles ---------------------------------------------------------------------------
+// With the default config (horizon 5, wp_id_offset 2), the horizon of the vehicle at waypoint 2
+// starts at waypoint 4, and the path bounds of step n are those of waypoint 5 + n. The lower
+// bound of e_y of step n is in l after the dynamics rows, at the row of e_y_{n+1} (layout in
+// mpc_qp.hpp).
+constexpr int obstacle_step = 1;  // waypoint 6 (x = 6.0)
+
+std::size_t lower_bound_row(const MpcControllerConfig & config, const int step)
+{
+  return static_cast<std::size_t>(n_states * (config.horizon + 1) + n_states * (step + 1));
+}
+
+MpcControllerConfig make_obstacle_avoidance_config()
+{
+  MpcControllerConfig config = make_default_config();
+  config.use_obstacle_avoidance = true;
+  return config;
+}
+
+// One V2X message at t = 0. A single sample gives zero velocity, so the vehicle is predicted to
+// stay at its position.
+v2x_msgs::msg::V2XVehiclePositionArray make_v2x_msg(const std::vector<Point2d> & positions)
+{
+  v2x_msgs::msg::V2XVehiclePositionArray msg;
+  for (std::size_t i = 0; i < positions.size(); ++i) {
+    v2x_msgs::msg::V2XVehiclePosition vehicle;
+    vehicle.vehicle_id = "d" + std::to_string(i);
+    vehicle.position.x = positions[i].x;
+    vehicle.position.y = positions[i].y;
+    msg.vehicles.push_back(vehicle);
+  }
+  return msg;
+}
+
+// V2X vehicle 1.5 m to the right of the path at the obstacle step. With vehicle_radius 0.5 m, the
+// right side is free for 1.0 m only, instead of 6.0 m (max_width) on the open map. The safety
+// margin (1.63 m) may be relaxed to solve the QP, so the lower bound rises by more than 3 m.
+const Point2d v2x_vehicle_right_of_path{waypoint_x(5 + obstacle_step), path_y - 1.5};
+constexpr double min_rise_of_lower_bound = 3.0;
+
+TEST(MpcController, V2xVehicleRaisesLowerBoundFromNextCycle)
+{
+  const MpcControllerConfig config = make_obstacle_avoidance_config();
+  Driver driver(config, cruise_velocity);
+  const std::size_t row = lower_bound_row(config, obstacle_step);
+  const double without_obstacle = driver.run(cruise_velocity).solver.problem.l[row];
+
+  driver.controller().update_v2x(make_v2x_msg({v2x_vehicle_right_of_path}));
+  const ControlResult actual = driver.run(cruise_velocity);
+
+  EXPECT_GT(actual.solver.problem.l[row], without_obstacle + min_rise_of_lower_bound);
+}
+
+TEST(MpcController, V2xObstacleIsRemovedWhenVehicleIsNoLongerReported)
+{
+  const MpcControllerConfig config = make_obstacle_avoidance_config();
+  Driver driver(config, cruise_velocity);
+  const std::size_t row = lower_bound_row(config, obstacle_step);
+  const double without_obstacle = driver.run(cruise_velocity).solver.problem.l[row];
+  driver.controller().update_v2x(make_v2x_msg({v2x_vehicle_right_of_path}));
+  driver.run(cruise_velocity);
+
+  driver.controller().update_v2x(make_v2x_msg({}));
+  const ControlResult actual = driver.run(cruise_velocity);
+
+  EXPECT_DOUBLE_EQ(actual.solver.problem.l[row], without_obstacle);
+}
+
+TEST(MpcController, V2xObstacleIsDrawnAgainAfterReferencePathRebuild)
+{
+  // The rebuild resets the map to measure the path width without obstacles, and then the
+  // obstacles are drawn again in the same cycle.
+  const MpcControllerConfig config = make_obstacle_avoidance_config();
+  Driver driver(config, cruise_velocity);
+  const std::size_t row = lower_bound_row(config, obstacle_step);
+  const int rebuild_interval = 100;
+  const double without_obstacle = driver.run(cruise_velocity).solver.problem.l[row];
+  driver.controller().update_v2x(make_v2x_msg({v2x_vehicle_right_of_path}));
+  ControlResult actual;
+
+  for (int cycle = 2; cycle <= rebuild_interval; ++cycle) {
+    actual = driver.run(cruise_velocity);
+  }
+
+  ASSERT_TRUE(actual.path_rebuilt);
+  EXPECT_GT(actual.solver.problem.l[row], without_obstacle + min_rise_of_lower_bound);
+}
+
 TEST(MpcController, ReferencePathIsRebuiltEveryHundredCycles)
 {
   Driver driver(make_default_config(), cruise_velocity);
@@ -276,6 +365,53 @@ TEST(MpcController, SteeringGainUpdateRescalesSteeringRateLimit)
   const ControlResult actual = driver.run(cruise_velocity);
 
   EXPECT_NEAR(actual.solver.problem.u.back(), expected, 1e-12);
+}
+
+TEST(MpcController, WeightAndOffsetUpdatesAreUsedInNextSolve)
+{
+  // P = diag(Q x N, QN, R x N) (layout in mpc_qp.hpp). One more waypoint of offset moves the
+  // start of the horizon by one waypoint.
+  const MpcControllerConfig config = make_default_config();
+  Driver driver(config, cruise_velocity);
+  const int start_before = driver.run(cruise_velocity).solver.horizon_start_wp_id;
+  TuningUpdate update;
+  update.q[0] = 1.0;
+  update.qn[0] = 2.0;
+  update.r[0] = 3.0;
+  update.wp_id_offset = config.wp_id_offset + 1;
+  driver.controller().update_tuning(update);
+  const int q_e_y_column = 0;
+  const int qn_e_y_column = n_states * config.horizon;
+  const int r_v_column = n_states * (config.horizon + 1);
+
+  const ControlResult actual = driver.run(cruise_velocity);
+
+  const CscMatrix & p = actual.solver.problem.p;
+  // Each column of P has one entry, on the diagonal.
+  EXPECT_DOUBLE_EQ(p.values[p.col_pointers[q_e_y_column]], 1.0);
+  EXPECT_DOUBLE_EQ(p.values[p.col_pointers[qn_e_y_column]], 2.0);
+  EXPECT_DOUBLE_EQ(p.values[p.col_pointers[r_v_column]], 3.0);
+  EXPECT_EQ(actual.solver.horizon_start_wp_id, start_before + 1);
+}
+
+TEST(MpcController, LowPassGainUpdatesAreUsedInNextCycle)
+{
+  // Gain 0.5 for the acceleration: 0 + (0.7 - 0) x 0.5 from the stopped vehicle.
+  // Gain 0 for the steering: the command keeps the previous steering 0 although the vehicle is
+  // off the path.
+  Driver driver(make_default_config(), cruise_velocity);
+  TuningUpdate update;
+  update.accel_low_pass_gain = 0.5;
+  update.steer_low_pass_gain = 0.0;
+  driver.controller().update_tuning(update);
+  const double stopped = 0.0;
+  const float expected_acceleration = 0.35F;
+
+  const ControlResult actual = driver.run(stopped, true, offset_to_left);
+
+  ASSERT_NE(actual.solver.steering, 0.0);
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, expected_acceleration);
+  EXPECT_FLOAT_EQ(actual.command_raw.lateral.steering_tire_angle, 0.0F);
 }
 
 TEST(MpcController, ApplyTuningWritesOnlySetValuesToConfig)
