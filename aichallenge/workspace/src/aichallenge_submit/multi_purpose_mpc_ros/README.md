@@ -100,3 +100,5 @@ Author: Mats Steinweg
 Original repository: https://github.com/matssteinweg/Multi-Purpose-MPC
 
 Used with permission from the author.
+
+The Python implementation in this package was ported from [Roborovsky-Racers/multi_purpose_mpc_ros](https://github.com/Roborovsky-Racers/multi_purpose_mpc_ros), a ROS 2 package port of Multi-Purpose-MPC, and was then modified for this repository. The C++ implementation is a port of that Python implementation.
