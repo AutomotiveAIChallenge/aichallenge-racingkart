@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace multi_purpose_mpc_ros
@@ -217,6 +218,31 @@ TEST(MpcSolver, InfeasibleProblemUsesPreviousControl)
   EXPECT_EQ(actual.setup_count, expected_setup_count);
   EXPECT_DOUBLE_EQ(actual.v, expected_v);
   EXPECT_DOUBLE_EQ(actual.steering, expected_steering);
+}
+
+TEST(MpcSolver, SolverFailureUsesPreviousControlWithoutThrowing)
+{
+  // A negative kappa_max gives the curvature the bounds l = 1 > u = -1, which OSQP rejects in the
+  // setup. The failure is handled like an infeasible problem: it is solved again 5 times with a
+  // smaller safety margin, then the previous control (zero before any solution) is used. The
+  // failure is reported once.
+  Fixture f(pose_on_path);
+  MpcSolverParams params = make_params();
+  params.kappa_max = -1.0;
+  MpcSolver solver(params);
+  solver.update_simple_path_constraints(f.path);
+  const std::size_t expected_failure_messages = 1;
+
+  const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);
+
+  EXPECT_FALSE(actual.solved);
+  EXPECT_EQ(actual.setup_count, 6);
+  EXPECT_DOUBLE_EQ(actual.v, 0.0);
+  EXPECT_DOUBLE_EQ(actual.steering, 0.0);
+  const auto failure_messages = std::count_if(
+    actual.log_messages.begin(), actual.log_messages.end(),
+    [](const LogMessage & m) { return m.kind == LogMessageKind::QpSolverFailed; });
+  EXPECT_EQ(static_cast<std::size_t>(failure_messages), expected_failure_messages);
 }
 
 TEST(MpcSolver, KnownIssue_RelaxingSafetyMarginModifiesSimplePathConstraintsTable)

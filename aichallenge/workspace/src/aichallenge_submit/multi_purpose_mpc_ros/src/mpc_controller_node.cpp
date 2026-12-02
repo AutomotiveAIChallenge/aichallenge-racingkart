@@ -301,6 +301,9 @@ void MpcControllerNode::write_log(const LogMessage & message)
     case LogMessageKind::V2xVelocityTooHigh:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
       break;
+    case LogMessageKind::QpSolverFailed:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
   }
 }
 

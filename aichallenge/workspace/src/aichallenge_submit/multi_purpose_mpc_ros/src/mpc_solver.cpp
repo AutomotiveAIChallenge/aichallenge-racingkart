@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -151,7 +152,7 @@ QpBuildResult MpcSolver::build_problem(
   PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, margin);
   const PathBounds & bounds = path_bounds.bounds;
   if (static_cast<int>(bounds.ub.size()) != horizon) {
-    throw std::runtime_error("the path constraints do not match the horizon");
+    throw std::logic_error("the path constraints do not match the horizon");
   }
 
   // State bounds and references.
@@ -248,9 +249,14 @@ MpcSolverResult MpcSolver::solve(
   result.problem = std::move(built.problem);
   result.solution = solve_qp(result.problem);
   result.setup_count = 1;
+  // Text of the first OSQP failure in this cycle, reported once.
+  std::optional<std::string> solver_error;
+  if (result.solution.failed) {
+    solver_error = result.solution.status_text;
+  }
 
   if (!result.solution.has_solution) {
-    // Infeasible: relax the safety margin step by step.
+    // Infeasible or failed: relax the safety margin step by step.
     for (int i = 1; i <= n_relaxation_steps; ++i) {
       const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
       built = build_problem(path, map, start, horizon, relaxed);
@@ -259,6 +265,9 @@ MpcSolverResult MpcSolver::solve(
       result.problem = std::move(built.problem);
       result.solution = solve_qp(result.problem);
       ++result.setup_count;
+      if (result.solution.failed && !solver_error) {
+        solver_error = result.solution.status_text;
+      }
       if (infeasibility_counter_ == 0 && result.solution.has_solution) {
         if (last_solved_wp_id_ != start.wp_id) {
           result.log_messages.push_back(
@@ -269,6 +278,11 @@ MpcSolverResult MpcSolver::solve(
         break;
       }
     }
+  }
+
+  if (solver_error) {
+    result.log_messages.push_back(
+      {LogMessageKind::QpSolverFailed, "QP solver failed: " + *solver_error});
   }
 
   SolverCommand command;

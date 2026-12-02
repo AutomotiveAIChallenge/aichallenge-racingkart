@@ -4,6 +4,7 @@
 
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace multi_purpose_mpc_ros
@@ -78,11 +79,17 @@ TEST(OsqpSolver, PrimalInfeasibleProblemHasNoSolution)
   EXPECT_TRUE(actual.x.empty());
 }
 
-TEST(OsqpSolver, LowerBoundAboveUpperBoundThrows)
+TEST(OsqpSolver, LowerBoundAboveUpperBoundIsReturnedAsFailure)
 {
+  // OSQP rejects l > u in the setup; the failure is returned instead of being thrown.
   const QpProblem problem = make_one_variable_problem(single_constraint_on_x, {1.0}, {0.0});
 
-  EXPECT_THROW(solve_qp(problem), std::runtime_error);
+  const QpSolution actual = solve_qp(problem);
+
+  EXPECT_TRUE(actual.failed);
+  EXPECT_FALSE(actual.has_solution);
+  EXPECT_TRUE(actual.x.empty());
+  EXPECT_NE(actual.status_text.find("setup"), std::string::npos);
 }
 
 }  // namespace

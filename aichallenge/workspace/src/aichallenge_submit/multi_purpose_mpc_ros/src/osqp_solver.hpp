@@ -43,15 +43,18 @@ struct QpSolution
 {
   int status{0};
   std::string status_text;
-  // false when the problem is primal or dual infeasible. In that case the Python binding returns
-  // None for x.
+  // false when the problem is primal or dual infeasible, or when OSQP failed. In that case the
+  // Python binding returns None for x.
   bool has_solution{false};
+  // true when OSQP failed to set up or to run (e.g. NaN in the problem or l > u). status_text
+  // tells which.
+  bool failed{false};
   std::vector<double> x;
 };
 
 // Sets up a new OSQP workspace with the default settings (verbose off) and solves the problem,
 // like osqp.OSQP().setup(...).solve() in Python. Infinite bounds are clipped to OSQP_INFTY.
-// Throws std::runtime_error when OSQP fails to set up or to run.
+// A failure of OSQP is returned in the solution (failed) instead of being thrown.
 QpSolution solve_qp(const QpProblem & problem);
 
 }  // namespace multi_purpose_mpc_ros

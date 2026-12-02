@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace multi_purpose_mpc_ros
@@ -107,19 +108,22 @@ QpSolution solve_qp(const QpProblem & problem)
   osqp_set_default_settings(&settings);
   settings.verbose = 0;
 
+  QpSolution solution;
   OSQPWorkspace * raw_work = nullptr;
-  if (osqp_setup(&raw_work, &data, &settings) != 0) {
-    if (raw_work != nullptr) {
-      osqp_cleanup(raw_work);
-    }
-    throw std::runtime_error("OSQP setup error");
-  }
+  const c_int setup_error = osqp_setup(&raw_work, &data, &settings);
   const WorkspacePtr work(raw_work);
-  if (osqp_solve(work.get()) != 0) {
-    throw std::runtime_error("OSQP solve error");
+  if (setup_error != 0) {
+    solution.failed = true;
+    solution.status_text = "OSQP setup error " + std::to_string(setup_error);
+    return solution;
+  }
+  const c_int solve_error = osqp_solve(work.get());
+  if (solve_error != 0) {
+    solution.failed = true;
+    solution.status_text = "OSQP solve error " + std::to_string(solve_error);
+    return solution;
   }
 
-  QpSolution solution;
   solution.status = static_cast<int>(work->info->status_val);
   solution.status_text = work->info->status;
   solution.has_solution = has_solution(work->info->status_val);

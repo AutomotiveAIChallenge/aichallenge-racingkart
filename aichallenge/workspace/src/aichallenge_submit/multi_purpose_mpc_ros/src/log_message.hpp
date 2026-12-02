@@ -19,6 +19,7 @@ enum class LogMessageKind {
   InfeasiblePath,
   V2xPositionJump,
   V2xVelocityTooHigh,
+  QpSolverFailed,
 };
 
 // Message printed by the Python implementation, returned to the caller instead of being logged.
