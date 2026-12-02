@@ -125,59 +125,78 @@ CscMatrix constraint_matrix(std::vector<MatrixEntry> a_entries, const int horizo
   return make_csc_matrix(nx_n + n_vars + n_rate, n_vars, std::move(a_entries));
 }
 
-// Bounds l and u: [-x0, uq] for the dynamics, state / input bounds and the steering rate.
-void set_bounds(
-  QpProblem & problem, const QpParams & params, const QpInputs & inputs,
-  const std::vector<double> & uq, const StateBounds & states, const std::vector<double> & umax)
+// Lower and upper bounds l and u of the constraints.
+struct ConstraintBounds
 {
-  const double max_delta_change = params.max_steering_rate * params.ts;
+  std::vector<double> l;
+  std::vector<double> u;
+};
+
+// [-x0, uq] for the dynamics (equalities), state / input bounds and the steering rate.
+ConstraintBounds constraint_bounds(
+  const QpParams & params, const QpInputs & inputs, const std::vector<double> & uq,
+  const StateBounds & states)
+{
+  ConstraintBounds bounds;
   const std::vector<double> x0{
     inputs.initial_state.e_y, inputs.initial_state.e_psi, inputs.initial_state.t};
   for (const double v : x0) {
-    problem.l.push_back(-v);
+    bounds.l.push_back(-v);
   }
-  problem.l.insert(problem.l.end(), uq.begin(), uq.end());
-  problem.u = problem.l;
-  problem.l.insert(problem.l.end(), states.xmin.begin(), states.xmin.end());
-  problem.u.insert(problem.u.end(), states.xmax.begin(), states.xmax.end());
+  bounds.l.insert(bounds.l.end(), uq.begin(), uq.end());
+  bounds.u = bounds.l;
+  bounds.l.insert(bounds.l.end(), states.xmin.begin(), states.xmin.end());
+  bounds.u.insert(bounds.u.end(), states.xmax.begin(), states.xmax.end());
   for (int n = 0; n < inputs.horizon; ++n) {
-    problem.l.push_back(0.0);
-    problem.l.push_back(-params.kappa_max);
+    bounds.l.push_back(0.0);
+    bounds.l.push_back(-params.kappa_max);
   }
-  problem.u.insert(problem.u.end(), umax.begin(), umax.end());
+  const std::vector<double> umax = input_upper_bounds(params, inputs);
+  bounds.u.insert(bounds.u.end(), umax.begin(), umax.end());
+  const double max_delta_change = params.max_steering_rate * params.ts;
   for (int i = 0; i < inputs.horizon - 1; ++i) {
-    problem.l.push_back(-max_delta_change);
-    problem.u.push_back(max_delta_change);
+    bounds.l.push_back(-max_delta_change);
+    bounds.u.push_back(max_delta_change);
   }
+  return bounds;
 }
 
-// Cost P = diag(Q, ..., Q, QN, R, ..., R) and q = -P [xr; ur].
-void set_cost(
-  QpProblem & problem, const QpParams & params, const int horizon,
-  const std::vector<double> & xr, const std::vector<double> & ur)
+// Quadratic and linear terms of the cost.
+struct Cost
+{
+  CscMatrix p;
+  std::vector<double> q;
+};
+
+// P = diag(Q, ..., Q, QN, R, ..., R) and q = -P [xr; ur].
+Cost make_cost(
+  const QpParams & params, const int horizon, const std::vector<double> & xr,
+  const std::vector<double> & ur)
 {
   const int nx_n = n_states * (horizon + 1);
   const int n_vars = nx_n + n_inputs * horizon;
+  Cost cost;
   std::vector<MatrixEntry> p_entries;
   for (int n = 0; n < horizon; ++n) {
     for (int r = 0; r < n_states; ++r) {
       p_entries.push_back({n * n_states + r, n * n_states + r, params.q[r]});
-      problem.q.push_back(-params.q[r] * xr[static_cast<std::size_t>(n * n_states + r)]);
+      cost.q.push_back(-params.q[r] * xr[static_cast<std::size_t>(n * n_states + r)]);
     }
   }
   for (int r = 0; r < n_states; ++r) {
     const int i = horizon * n_states + r;
     p_entries.push_back({i, i, params.qn[r]});
-    problem.q.push_back(-(params.qn[r] * xr[static_cast<std::size_t>(i)]));
+    cost.q.push_back(-(params.qn[r] * xr[static_cast<std::size_t>(i)]));
   }
   for (int n = 0; n < horizon; ++n) {
     for (int r = 0; r < n_inputs; ++r) {
       const int i = nx_n + n * n_inputs + r;
       p_entries.push_back({i, i, params.r[r]});
-      problem.q.push_back(-params.r[r] * ur[static_cast<std::size_t>(n * n_inputs + r)]);
+      cost.q.push_back(-params.r[r] * ur[static_cast<std::size_t>(n * n_inputs + r)]);
     }
   }
-  problem.p = make_csc_matrix(n_vars, n_vars, std::move(p_entries));
+  cost.p = make_csc_matrix(n_vars, n_vars, std::move(p_entries));
+  return cost;
 }
 }  // namespace
 
@@ -185,13 +204,16 @@ QpProblem build_qp(
   const ReferencePath & path, const QpParams & params, const QpInputs & inputs)
 {
   Dynamics dynamics = linearize_along_path(path, params, inputs);
-  const std::vector<double> umax = input_upper_bounds(params, inputs);
   const StateBounds states = state_bounds(inputs);
+  ConstraintBounds bounds = constraint_bounds(params, inputs, dynamics.uq, states);
+  Cost cost = make_cost(params, inputs.horizon, states.xr, dynamics.ur);
 
   QpProblem problem;
+  problem.p = std::move(cost.p);
+  problem.q = std::move(cost.q);
   problem.a = constraint_matrix(std::move(dynamics.a_entries), inputs.horizon);
-  set_bounds(problem, params, inputs, dynamics.uq, states, umax);
-  set_cost(problem, params, inputs.horizon, states.xr, dynamics.ur);
+  problem.l = std::move(bounds.l);
+  problem.u = std::move(bounds.u);
   return problem;
 }
 
