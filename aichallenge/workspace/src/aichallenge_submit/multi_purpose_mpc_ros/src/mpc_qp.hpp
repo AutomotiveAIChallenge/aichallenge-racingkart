@@ -43,7 +43,7 @@ struct QpInputs
 };
 
 // Builds the QP of the spatial LTV MPC from the arguments only. Throws std::logic_error when the
-// path bounds do not have inputs.horizon steps.
+// path bounds do not have inputs.horizon steps or kappa_pred has fewer values.
 QpProblem build_qp(const ReferencePath & path, const QpParams & params, const QpInputs & inputs);
 
 }  // namespace multi_purpose_mpc_ros

@@ -13,6 +13,18 @@ namespace
 {
 constexpr double inf = std::numeric_limits<double>::infinity();
 
+// Throws std::logic_error when the inputs are shorter or longer than the horizon.
+void check_input_sizes(const QpInputs & inputs)
+{
+  const std::size_t horizon = static_cast<std::size_t>(inputs.horizon);
+  if (inputs.path_bounds.ub.size() != horizon || inputs.path_bounds.lb.size() != horizon) {
+    throw std::logic_error("the path constraints do not match the horizon");
+  }
+  if (inputs.kappa_pred.size() < horizon) {
+    throw std::logic_error("the predicted curvature is shorter than the horizon");
+  }
+}
+
 // Linearized dynamics along the path: the entries of A for x_{n+1} = A x_n + B u_n, the constant
 // terms uq of the equality constraints and the reference inputs ur.
 struct Dynamics
@@ -88,9 +100,6 @@ struct StateBounds
 StateBounds state_bounds(const QpInputs & inputs)
 {
   const PathBounds & bounds = inputs.path_bounds;
-  if (static_cast<int>(bounds.ub.size()) != inputs.horizon) {
-    throw std::logic_error("the path constraints do not match the horizon");
-  }
   const std::size_t nx_n = static_cast<std::size_t>(n_states * (inputs.horizon + 1));
   StateBounds states{
     std::vector<double>(nx_n, -inf), std::vector<double>(nx_n, inf),
@@ -203,6 +212,7 @@ Cost make_cost(
 QpProblem build_qp(
   const ReferencePath & path, const QpParams & params, const QpInputs & inputs)
 {
+  check_input_sizes(inputs);
   Dynamics dynamics = linearize_along_path(path, params, inputs);
   const StateBounds states = state_bounds(inputs);
   ConstraintBounds bounds = constraint_bounds(params, inputs, dynamics.uq, states);

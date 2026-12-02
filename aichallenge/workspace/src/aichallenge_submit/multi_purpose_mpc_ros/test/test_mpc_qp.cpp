@@ -151,5 +151,21 @@ TEST_F(BuildQpTest, PathBoundsOfOtherLengthThrow)
   EXPECT_THROW(build_qp(path_, make_params(), inputs), std::logic_error);
 }
 
+TEST_F(BuildQpTest, LowerPathBoundsOfOtherLengthThrow)
+{
+  QpInputs inputs = make_inputs();
+  inputs.path_bounds.lb.pop_back();
+
+  EXPECT_THROW(build_qp(path_, make_params(), inputs), std::logic_error);
+}
+
+TEST_F(BuildQpTest, PredictedCurvatureShorterThanHorizonThrows)
+{
+  QpInputs inputs = make_inputs();
+  inputs.kappa_pred.pop_back();
+
+  EXPECT_THROW(build_qp(path_, make_params(), inputs), std::logic_error);
+}
+
 }  // namespace
 }  // namespace multi_purpose_mpc_ros
