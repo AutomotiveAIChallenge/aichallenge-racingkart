@@ -62,6 +62,30 @@ private:
   std::vector<double> cumulative_lengths_;
 };
 
+// Nearest waypoint of a pose and the distance along the path to it.
+struct PathPosition
+{
+  int wp_id{0};
+  double s{0.0};  // [m]
+};
+
+// Pose of the vehicle and its distance along the reference path (BicycleModel in Python).
+struct VehicleState
+{
+  Pose2d pose;
+  double s{0.0};  // distance along the path [m]
+};
+
+// Index of the waypoint nearest to (x, y) (get_closest_waypoint in Python).
+int find_closest_waypoint(const ReferencePath & path, double x, double y);
+
+// Nearest waypoint of the pose and the distance along the path to it
+// (BicycleModel.update_states / update_reference_path in Python).
+PathPosition locate_on_path(const ReferencePath & path, const Pose2d & pose);
+
+// Waypoint ID from the distance along the path (get_current_waypoint in Python).
+int find_current_waypoint(const ReferencePath & path, double s);
+
 }  // namespace multi_purpose_mpc_ros
 
 #endif  // REFERENCE_PATH_HPP_

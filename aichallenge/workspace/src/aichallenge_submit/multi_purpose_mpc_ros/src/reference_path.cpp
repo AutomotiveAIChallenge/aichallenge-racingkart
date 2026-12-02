@@ -239,4 +239,50 @@ const Waypoint & ReferencePath::get_waypoint(int wp_id) const
   return waypoints_.at(static_cast<std::size_t>(wp_id));
 }
 
+int find_closest_waypoint(const ReferencePath & path, const double x, const double y)
+{
+  int closest = 0;
+  double min_distance = std::numeric_limits<double>::infinity();
+  const auto & waypoints = path.waypoints();
+  for (std::size_t i = 0; i < waypoints.size(); ++i) {
+    const double dx = waypoints[i].x - x;
+    const double dy = waypoints[i].y - y;
+    const double distance = std::sqrt(dx * dx + dy * dy);
+    if (distance < min_distance) {
+      min_distance = distance;
+      closest = static_cast<int>(i);
+    }
+  }
+  return closest;
+}
+
+PathPosition locate_on_path(const ReferencePath & path, const Pose2d & pose)
+{
+  PathPosition position;
+  position.wp_id = find_closest_waypoint(path, pose.x, pose.y);
+  position.s = path.cumulative_lengths().at(static_cast<std::size_t>(position.wp_id));
+  return position;
+}
+
+int find_current_waypoint(const ReferencePath & path, const double s)
+{
+  const std::vector<double> & length_cum = path.cumulative_lengths();
+  const int n = static_cast<int>(length_cum.size());
+  int next_wp_id = n;
+  for (int i = 0; i < n; ++i) {
+    if (length_cum[static_cast<std::size_t>(i)] > s) {
+      next_wp_id = i;
+      break;
+    }
+  }
+  if (next_wp_id == n) {
+    return n - 1;
+  }
+  const int prev_wp_id = next_wp_id - 1;
+  // A negative index counts from the end, as in Python.
+  const double s_next = length_cum[static_cast<std::size_t>(next_wp_id)];
+  const double s_prev = length_cum[static_cast<std::size_t>(prev_wp_id < 0 ? n - 1 : prev_wp_id)];
+  return (std::abs(s - s_next) < std::abs(s - s_prev)) ? next_wp_id : prev_wp_id;
+}
+
 }  // namespace multi_purpose_mpc_ros

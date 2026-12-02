@@ -15,6 +15,7 @@ using test::make_band_map;
 using test::make_open_map;
 using test::make_straight_path;
 using test::make_straight_path_params;
+using test::path_y;
 using test::straight_path_size;
 
 // Waypoint 5 is at x = 5.5, far enough from both ends of the straight path.
@@ -190,6 +191,43 @@ TEST(ReferencePath, GetWaypointCountsNegativeIdFromEnd)
   const Waypoint & actual = path->get_waypoint(last_from_end);
 
   EXPECT_EQ(&actual, &path->waypoints().back());
+}
+
+TEST(ReferencePath, PathPositionIsClosestWaypointAndItsDistance)
+{
+  // (5.2, 10.3) is closest to waypoint 4 (x = 5.0), which is 4 x 0.5 m from the first one.
+  const ReferencePath path = *make_straight_path(make_open_map());
+  const Pose2d pose_near_waypoint_4{5.2, path_y + 0.3, 0.0};
+  const int expected_wp_id = 4;
+  const double expected_s = 2.0;
+
+  const PathPosition position = locate_on_path(path, pose_near_waypoint_4);
+
+  EXPECT_EQ(position.wp_id, expected_wp_id);
+  EXPECT_DOUBLE_EQ(position.s, expected_s);
+}
+
+TEST(ReferencePath, CurrentWaypointIsNearerOfEnclosingWaypoints)
+{
+  // 2.3 m is between waypoint 4 (2.0 m) and 5 (2.5 m) and nearer to 5.
+  const ReferencePath path = *make_straight_path(make_open_map());
+  const double s_between_waypoints_4_and_5 = 2.3;
+  const int expected = 5;
+
+  const int actual = find_current_waypoint(path, s_between_waypoints_4_and_5);
+
+  EXPECT_EQ(actual, expected);
+}
+
+TEST(ReferencePath, CurrentWaypointAtEndOfPathIsLastWaypoint)
+{
+  const ReferencePath path = *make_straight_path(make_open_map());
+  const double s_beyond_end = 100.0;
+  const int expected = path.size() - 1;
+
+  const int actual = find_current_waypoint(path, s_beyond_end);
+
+  EXPECT_EQ(actual, expected);
 }
 
 }  // namespace
