@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -21,6 +22,7 @@ constexpr double ay_max = 6.5;
 constexpr double max_steering_rate = 0.2;
 constexpr double ts = 0.025;
 constexpr double q_e_y = 3000000.0;
+constexpr double qn_e_y = 1000000.0;
 // Path bounds of e_y for every step.
 constexpr double bound_ub = 1.0;
 constexpr double bound_lb = -0.5;
@@ -36,7 +38,7 @@ QpParams make_params()
   QpParams p;
   p.q = {q_e_y, 90000000.0, 100000.0};
   p.r = {100000.0, 0.0};
-  p.qn = {1000000.0, 1000.0, 10000.0};
+  p.qn = {qn_e_y, 1000.0, 10000.0};
   p.v_max = v_max;
   p.kappa_max = std::tan(32.0 * pi / 180.0) / 1.087;
   p.ay_max = ay_max;
@@ -57,11 +59,27 @@ QpInputs make_inputs()
   return inputs;
 }
 
+// Diagonal of a square CSC matrix (0 where there is no entry).
+std::vector<double> diagonal(const CscMatrix & m)
+{
+  std::vector<double> d(static_cast<std::size_t>(m.cols), 0.0);
+  for (int c = 0; c < m.cols; ++c) {
+    for (int k = m.col_pointers[c]; k < m.col_pointers[c + 1]; ++k) {
+      if (m.row_indices[k] == c) {
+        d[static_cast<std::size_t>(c)] = m.values[k];
+      }
+    }
+  }
+  return d;
+}
+
 class BuildQpTest : public ::testing::Test
 {
 protected:
+  void SetUp() override { ASSERT_TRUE(path_.has_value()); }
+
   OccupancyGridMap map_ = make_band_map();
-  ReferencePath path_ = *make_straight_path(map_);
+  std::optional<ReferencePath> path_ = make_straight_path(map_);
 };
 
 TEST_F(BuildQpTest, ProblemSizeIsDeterminedByHorizon)
@@ -71,7 +89,7 @@ TEST_F(BuildQpTest, ProblemSizeIsDeterminedByHorizon)
   const int expected_variables = 28;
   const int expected_constraints = 50;
 
-  const QpProblem actual = build_qp(path_, make_params(), make_inputs());
+  const QpProblem actual = build_qp(*path_, make_params(), make_inputs());
 
   EXPECT_EQ(actual.p.cols, expected_variables);
   EXPECT_EQ(actual.a.rows, expected_constraints);
@@ -85,7 +103,7 @@ TEST_F(BuildQpTest, SpeedUpperBoundIsLoweredByPredictedCurvature)
   inputs.kappa_pred[1] = -0.1;
   const double expected_v1_bound = std::sqrt(ay_max / 0.1);
 
-  const QpProblem actual = build_qp(path_, make_params(), inputs);
+  const QpProblem actual = build_qp(*path_, make_params(), inputs);
 
   EXPECT_DOUBLE_EQ(actual.u[input_bounds_begin], v_max);
   EXPECT_NEAR(actual.u[input_bounds_begin + n_inputs * 1], expected_v1_bound, 1e-9);
@@ -101,7 +119,7 @@ TEST_F(BuildQpTest, MaxKappaPredUsesLargestCurvatureOfLaterSteps)
   inputs.kappa_pred[3] = 0.2;
   const double expected_bound = std::sqrt(ay_max / 0.2);
 
-  const QpProblem actual = build_qp(path_, params, inputs);
+  const QpProblem actual = build_qp(*path_, params, inputs);
 
   for (int n = 0; n <= 3; ++n) {
     EXPECT_NEAR(actual.u[input_bounds_begin + n_inputs * n], expected_bound, 1e-9) << "step " << n;
@@ -113,7 +131,7 @@ TEST_F(BuildQpTest, SteeringRateBoundsAreMaxSteeringRateTimesTs)
 {
   const double expected = max_steering_rate * ts;
 
-  const QpProblem actual = build_qp(path_, make_params(), make_inputs());
+  const QpProblem actual = build_qp(*path_, make_params(), make_inputs());
 
   for (int i = 0; i < horizon - 1; ++i) {
     EXPECT_DOUBLE_EQ(actual.l[rate_bounds_begin + i], -expected);
@@ -129,7 +147,7 @@ TEST_F(BuildQpTest, LateralBoundsAreThePathBoundsAndReferenceIsTheirMiddle)
   inputs.initial_state.e_y = 0.3;
   const double expected_cost = -q_e_y * (bound_ub + bound_lb) / 2;
 
-  const QpProblem actual = build_qp(path_, make_params(), inputs);
+  const QpProblem actual = build_qp(*path_, make_params(), inputs);
 
   EXPECT_DOUBLE_EQ(actual.l[state_bounds_begin], 0.3);
   EXPECT_DOUBLE_EQ(actual.u[state_bounds_begin], 0.3);
@@ -142,13 +160,83 @@ TEST_F(BuildQpTest, LateralBoundsAreThePathBoundsAndReferenceIsTheirMiddle)
   }
 }
 
+TEST_F(BuildQpTest, MaxKappaPredLooksBeyondHorizon)
+{
+  // MpcSolver passes more predicted values than the horizon after a longer horizon; with
+  // use_max_kappa_pred, a curvature after the horizon limits every step.
+  QpParams params = make_params();
+  params.use_max_kappa_pred = true;
+  QpInputs inputs = make_inputs();
+  inputs.kappa_pred.push_back(0.0);
+  inputs.kappa_pred.push_back(0.2);
+  const double expected_bound = std::sqrt(ay_max / 0.2);
+
+  const QpProblem actual = build_qp(*path_, params, inputs);
+
+  for (int n = 0; n < horizon; ++n) {
+    EXPECT_NEAR(actual.u[input_bounds_begin + n_inputs * n], expected_bound, 1e-9) << "step " << n;
+  }
+}
+
+TEST_F(BuildQpTest, InputLowerBoundsAreZeroSpeedAndMinusKappaMax)
+{
+  const QpParams params = make_params();
+
+  const QpProblem actual = build_qp(*path_, params, make_inputs());
+
+  for (int n = 0; n < horizon; ++n) {
+    EXPECT_DOUBLE_EQ(actual.l[input_bounds_begin + n_inputs * n], 0.0) << "step " << n;
+    EXPECT_DOUBLE_EQ(actual.l[input_bounds_begin + n_inputs * n + 1], -params.kappa_max)
+      << "step " << n;
+    EXPECT_DOUBLE_EQ(actual.u[input_bounds_begin + n_inputs * n + 1], params.kappa_max)
+      << "step " << n;
+  }
+}
+
+TEST_F(BuildQpTest, DynamicsRowsAreEqualitiesStartingFromInitialState)
+{
+  // l = u for the dynamics rows, and the first 3 rows fix the initial state: -x_0 = -x0.
+  QpInputs inputs = make_inputs();
+  inputs.initial_state = {0.3, -0.1, 0.5};
+
+  const QpProblem actual = build_qp(*path_, make_params(), inputs);
+
+  for (std::size_t i = 0; i < state_bounds_begin; ++i) {
+    EXPECT_DOUBLE_EQ(actual.l[i], actual.u[i]) << "row " << i;
+  }
+  EXPECT_DOUBLE_EQ(actual.l[0], -0.3);
+  EXPECT_DOUBLE_EQ(actual.l[1], 0.1);
+  EXPECT_DOUBLE_EQ(actual.l[2], -0.5);
+}
+
+TEST_F(BuildQpTest, CostWeightsAreStateTerminalAndInputWeights)
+{
+  // P = diag(Q x N, QN, R x N); R[1] = 0 is not stored, so its diagonal is 0. The linear cost of
+  // the terminal e_y is -QN[0] * (middle of the last bounds).
+  const QpParams params = make_params();
+  std::vector<double> expected_diagonal;
+  for (int n = 0; n < horizon; ++n) {
+    expected_diagonal.insert(expected_diagonal.end(), params.q.begin(), params.q.end());
+  }
+  expected_diagonal.insert(expected_diagonal.end(), params.qn.begin(), params.qn.end());
+  for (int n = 0; n < horizon; ++n) {
+    expected_diagonal.insert(expected_diagonal.end(), params.r.begin(), params.r.end());
+  }
+  const double expected_terminal_cost = -qn_e_y * (bound_ub + bound_lb) / 2;
+
+  const QpProblem actual = build_qp(*path_, params, make_inputs());
+
+  EXPECT_EQ(diagonal(actual.p), expected_diagonal);
+  EXPECT_DOUBLE_EQ(actual.q[n_states * horizon], expected_terminal_cost);
+}
+
 TEST_F(BuildQpTest, PathBoundsOfOtherLengthThrow)
 {
   QpInputs inputs = make_inputs();
   inputs.path_bounds.ub.pop_back();
   inputs.path_bounds.lb.pop_back();
 
-  EXPECT_THROW(build_qp(path_, make_params(), inputs), std::logic_error);
+  EXPECT_THROW(build_qp(*path_, make_params(), inputs), std::logic_error);
 }
 
 TEST_F(BuildQpTest, LowerPathBoundsOfOtherLengthThrow)
@@ -156,7 +244,7 @@ TEST_F(BuildQpTest, LowerPathBoundsOfOtherLengthThrow)
   QpInputs inputs = make_inputs();
   inputs.path_bounds.lb.pop_back();
 
-  EXPECT_THROW(build_qp(path_, make_params(), inputs), std::logic_error);
+  EXPECT_THROW(build_qp(*path_, make_params(), inputs), std::logic_error);
 }
 
 TEST_F(BuildQpTest, PredictedCurvatureShorterThanHorizonThrows)
@@ -164,7 +252,7 @@ TEST_F(BuildQpTest, PredictedCurvatureShorterThanHorizonThrows)
   QpInputs inputs = make_inputs();
   inputs.kappa_pred.pop_back();
 
-  EXPECT_THROW(build_qp(path_, make_params(), inputs), std::logic_error);
+  EXPECT_THROW(build_qp(*path_, make_params(), inputs), std::logic_error);
 }
 
 }  // namespace

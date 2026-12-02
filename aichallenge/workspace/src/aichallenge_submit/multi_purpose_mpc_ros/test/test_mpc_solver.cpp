@@ -27,6 +27,10 @@ constexpr int start_wp_id = 2;  // x = 4.0
 const Pose2d pose_on_path{waypoint_x(start_wp_id), path_y, 0.0};
 const Pose2d pose_left_of_path{waypoint_x(start_wp_id), path_y + 0.3, 0.0};
 const Pose2d pose_outside_bounds{waypoint_x(start_wp_id), path_y + 5.0, 0.0};
+// Near the left bound: infeasible with the full safety margin, solved with 3/5 of it (3 setups).
+const Pose2d pose_near_left_bound{waypoint_x(start_wp_id), path_y + 1.65, 0.0};
+// Outside the bounds farther along the path, so that another row of the table is relaxed.
+const Pose2d pose_outside_bounds_ahead{waypoint_x(9), path_y + 5.0, 0.0};
 // Near the end of the open straight path (20 waypoints): only 3 waypoints are left from 17.
 constexpr int near_end_wp_id = 17;
 constexpr int horizon_near_end = 3;
@@ -260,6 +264,45 @@ TEST(MpcSolver, KnownIssue_RelaxingSafetyMarginModifiesSimplePathConstraintsTabl
 
   ASSERT_EQ(result.setup_count, 6);
   EXPECT_NEAR(solver.simple_path_constraints(used_row).ub[0], expected_ub, 1e-12);
+}
+
+std::size_t count_messages(const MpcSolverResult & result, const LogMessageKind kind)
+{
+  return static_cast<std::size_t>(std::count_if(
+    result.log_messages.begin(), result.log_messages.end(),
+    [kind](const LogMessage & m) { return m.kind == kind; }));
+}
+
+TEST(MpcSolver, RelaxationStopsAtFirstSolutionAfterSolvedCycle)
+{
+  // The problem is infeasible with the full margin and 4/5 of it, and solved with 3/5.
+  Fixture f(pose_near_left_bound);
+  MpcSolver solver = make_solver(f.path);
+  const int expected_setup_count = 3;
+
+  const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);
+
+  ASSERT_TRUE(actual.solved);
+  EXPECT_EQ(actual.setup_count, expected_setup_count);
+  EXPECT_EQ(count_messages(actual, LogMessageKind::SafetyMarginRelaxed), 1U);
+}
+
+TEST(MpcSolver, RelaxationGoesOnToZeroMarginAfterInfeasibleCycle)
+{
+  // As in Python, after an infeasible cycle a relaxed solution does not stop the relaxation: the
+  // same problem as above is solved with every margin down to 0 (6 setups), and the solution
+  // with the margin 0 is used without the message of the relaxation.
+  Fixture f(pose_near_left_bound);
+  MpcSolver solver = make_solver(f.path);
+  Fixture outside(pose_outside_bounds_ahead);
+  ASSERT_FALSE(solver.solve(outside.path, outside.map, outside.state).solved);
+  const int expected_setup_count = 6;
+
+  const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);
+
+  ASSERT_TRUE(actual.solved);
+  EXPECT_EQ(actual.setup_count, expected_setup_count);
+  EXPECT_EQ(count_messages(actual, LogMessageKind::SafetyMarginRelaxed), 0U);
 }
 
 TEST(MpcSolver, WpIdOffsetIsAppliedOncePerCycle)
