@@ -30,19 +30,19 @@ MpcSolver::MpcSolver(const MpcSolverParams & params)
 }
 
 PathConstraintsResult MpcSolver::compute_path_bounds(
-  ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, const int horizon,
+  ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start, const int horizon,
   const double margin) const
 {
   if (params_.use_obstacle_avoidance) {
     return update_path_constraints(
-      path, map, state.wp_id + 1, state.pose, horizon, params_.vehicle_width, margin);
+      path, map, start.wp_id + 1, start.pose, horizon, params_.vehicle_width, margin);
   }
 
   // The row of the waypoint after the first one of the horizon. An open path stays at its last
   // row instead of going back to the start.
   const int rows = path.simple_path_constraints_rows();
   const int ref_wp_id =
-    path.circular() ? positive_mod(state.wp_id + 1, rows) : std::min(state.wp_id + 1, rows - 1);
+    path.circular() ? positive_mod(start.wp_id + 1, rows) : std::min(start.wp_id + 1, rows - 1);
   // Known issue (same as Python): the row of the table is relaxed in place, so the relaxed bounds
   // stay in the table and add up while the same row is used. Kept for now because the driving
   // on kashiwanoha depends on it (see the known issues in docs/spec/mpc-controller.md).
@@ -69,7 +69,7 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
 }
 
 QpBuildResult MpcSolver::build_problem(
-  ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, const int horizon,
+  ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start, const int horizon,
   const double margin) const
 {
   const int nx_n = n_states * (horizon + 1);
@@ -97,8 +97,8 @@ QpBuildResult MpcSolver::build_problem(
   }
 
   for (int n = 0; n < horizon; ++n) {
-    const Waypoint & current = path.get_waypoint(state.wp_id + n);
-    const Waypoint & next = path.get_waypoint(state.wp_id + n + 1);
+    const Waypoint & current = path.get_waypoint(start.wp_id + n);
+    const Waypoint & next = path.get_waypoint(start.wp_id + n + 1);
     const double dx = next.x - current.x;
     const double dy = next.y - current.y;
     const double delta_s = std::pow(dx * dx + dy * dy, 0.5);
@@ -131,7 +131,7 @@ QpBuildResult MpcSolver::build_problem(
     umax_v = std::min(vmax_dyn, umax_v);
   }
 
-  PathConstraintsResult path_bounds = compute_path_bounds(path, map, state, horizon, margin);
+  PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, margin);
   const PathBounds & bounds = path_bounds.bounds;
   if (static_cast<int>(bounds.ub.size()) != horizon) {
     throw std::runtime_error("the path constraints do not match the horizon");
@@ -141,8 +141,8 @@ QpBuildResult MpcSolver::build_problem(
   std::vector<double> xmin_dyn(static_cast<std::size_t>(nx_n), -inf);
   std::vector<double> xmax_dyn(static_cast<std::size_t>(nx_n), inf);
   std::vector<double> xr(static_cast<std::size_t>(nx_n), 0.0);
-  xmin_dyn[0] = state.spatial_state.e_y;
-  xmax_dyn[0] = state.spatial_state.e_y;
+  xmin_dyn[0] = start.spatial_state.e_y;
+  xmax_dyn[0] = start.spatial_state.e_y;
   for (int n = 0; n < horizon; ++n) {
     const std::size_t i = static_cast<std::size_t>(n_states * (n + 1));
     xmin_dyn[i] = bounds.lb[static_cast<std::size_t>(n)];
@@ -168,7 +168,7 @@ QpBuildResult MpcSolver::build_problem(
   // Bounds: [-x0, uq] for the dynamics, state / input bounds and the steering rate.
   const double max_delta_change = params_.max_steering_rate * params_.ts;
   const std::vector<double> x0{
-    state.spatial_state.e_y, state.spatial_state.e_psi, state.spatial_state.t};
+    start.spatial_state.e_y, start.spatial_state.e_psi, start.spatial_state.t};
   for (const double v : x0) {
     problem.l.push_back(-v);
   }
@@ -211,19 +211,22 @@ QpBuildResult MpcSolver::build_problem(
 }
 
 MpcSolverResult MpcSolver::solve(
-  ReferencePath & path, const OccupancyGridMap & map, VehicleState & state)
+  ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state)
 {
   MpcSolverResult result;
 
-  state.wp_id = find_current_waypoint(path, state.s);
+  const int current_wp_id = find_current_waypoint(path, state.s);
   const int horizon =
-    path.circular() ? params_.horizon : std::min(params_.horizon, path.size() - state.wp_id);
-  state.spatial_state = to_spatial_state(path.get_waypoint(state.wp_id), state.pose);
+    path.circular() ? params_.horizon : std::min(params_.horizon, path.size() - current_wp_id);
+  HorizonStart start;
   // Start the horizon wp_id_offset waypoints ahead to compensate the control delay.
-  state.wp_id += params_.wp_id_offset;
+  start.wp_id = current_wp_id + params_.wp_id_offset;
+  start.pose = state.pose;
+  start.spatial_state = to_spatial_state(path.get_waypoint(current_wp_id), state.pose);
+  result.horizon_start_wp_id = start.wp_id;
 
   const double margin = safety_margin(params_.vehicle_width);
-  QpBuildResult built = build_problem(path, map, state, horizon, margin);
+  QpBuildResult built = build_problem(path, map, start, horizon, margin);
   result.log_messages = std::move(built.log_messages);
   result.problem = std::move(built.problem);
   result.solution = solve_qp(result.problem);
@@ -233,14 +236,14 @@ MpcSolverResult MpcSolver::solve(
     // Infeasible: relax the safety margin step by step.
     for (int i = 1; i <= n_relaxation_steps; ++i) {
       const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
-      built = build_problem(path, map, state, horizon, relaxed);
+      built = build_problem(path, map, start, horizon, relaxed);
       result.log_messages.insert(
         result.log_messages.end(), built.log_messages.begin(), built.log_messages.end());
       result.problem = std::move(built.problem);
       result.solution = solve_qp(result.problem);
       ++result.setup_count;
       if (infeasibility_counter_ == 0 && result.solution.has_solution) {
-        if (last_solved_wp_id_ != state.wp_id) {
+        if (last_solved_wp_id_ != start.wp_id) {
           result.log_messages.push_back(
             {LogMessageKind::SafetyMarginRelaxed,
              "Relaxed safety margin by " + format_double(relaxed) + " (" +
@@ -253,7 +256,7 @@ MpcSolverResult MpcSolver::solve(
 
   SolverCommand command;
   if (result.solution.has_solution) {
-    AppliedSolution applied = apply_solution(path, state, horizon, result.solution);
+    AppliedSolution applied = apply_solution(path, start, horizon, result.solution);
     command = applied.command;
     if (applied.recovery_message) {
       result.log_messages.push_back(std::move(*applied.recovery_message));
@@ -274,7 +277,7 @@ MpcSolverResult MpcSolver::solve(
 }
 
 AppliedSolution MpcSolver::apply_solution(
-  const ReferencePath & path, const VehicleState & state, const int horizon,
+  const ReferencePath & path, const HorizonStart & start, const int horizon,
   const QpSolution & solution)
 {
   const std::size_t offset = solution.x.size() - static_cast<std::size_t>(horizon * n_inputs);
@@ -295,7 +298,7 @@ AppliedSolution MpcSolver::apply_solution(
   std::vector<Point2d> prediction;
   for (int n = 2; n < horizon; ++n) {
     const Pose2d p = to_pose(
-      path.get_waypoint(state.wp_id + n), solution.x[static_cast<std::size_t>(n * n_states)],
+      path.get_waypoint(start.wp_id + n), solution.x[static_cast<std::size_t>(n * n_states)],
       solution.x[static_cast<std::size_t>(n * n_states + 1)]);
     prediction.push_back(Point2d{p.x, p.y});
   }
@@ -307,7 +310,7 @@ AppliedSolution MpcSolver::apply_solution(
       "Problem solved after " + std::to_string(infeasibility_counter_) + " infeasible iterations"};
   }
   infeasibility_counter_ = 0;
-  last_solved_wp_id_ = state.wp_id;
+  last_solved_wp_id_ = start.wp_id;
   return applied;
 }
 

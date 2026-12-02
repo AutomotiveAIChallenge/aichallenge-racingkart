@@ -257,7 +257,6 @@ void MpcController::set_vehicle_pose(const Pose2d & pose)
 {
   const PathPosition position = locate_on_path(path_, pose);
   state_.pose = pose;
-  state_.wp_id = position.wp_id;
   state_.s = position.s;
 }
 

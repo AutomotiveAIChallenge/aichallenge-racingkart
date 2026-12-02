@@ -43,7 +43,9 @@ struct MpcSolverResult
   std::optional<std::vector<Point2d>> prediction;
   // Messages printed by the Python implementation.
   std::vector<LogMessage> log_messages;
-  // The last QP set up in this cycle and its solution (for diagnosis and the equivalence tests).
+  // First waypoint of the horizon (the current waypoint + wp_id_offset), the last QP set up in
+  // this cycle and its solution (for diagnosis and the tests).
+  int horizon_start_wp_id{0};
   int setup_count{0};
   QpProblem problem;
   QpSolution solution;
@@ -54,6 +56,14 @@ struct QpBuildResult
 {
   QpProblem problem;
   std::vector<LogMessage> log_messages;
+};
+
+// Start of the horizon of one solve, computed from the vehicle state.
+struct HorizonStart
+{
+  int wp_id{0};                // first waypoint of the horizon (current waypoint + wp_id_offset)
+  Pose2d pose;                 // vehicle pose
+  SpatialState spatial_state;  // vehicle state relative to the current waypoint
 };
 
 // Velocity and steering commands of the solver.
@@ -76,12 +86,10 @@ class MpcSolver
 public:
   explicit MpcSolver(const MpcSolverParams & params);
 
-  // Computes the control for the current vehicle state. Sets wp_id of the state to the first
-  // waypoint of the horizon (the current waypoint + wp_id_offset) and spatial_state to the state
-  // relative to the current waypoint. Updates the dynamic bounds of the path (obstacle avoidance)
-  // or the simple bounds table when the safety margin is relaxed, as the Python implementation
-  // does.
-  MpcSolverResult solve(ReferencePath & path, const OccupancyGridMap & map, VehicleState & state);
+  // Computes the control for the current vehicle state. Updates the simple bounds table of the
+  // path when the safety margin is relaxed, as the Python implementation does.
+  MpcSolverResult solve(
+    ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state);
 
   const MpcSolverParams & params() const { return params_; }
   // Parameters that can be changed at run time (v_max, ay_max, wp_id_offset, q, r, qn).
@@ -89,14 +97,14 @@ public:
 
 private:
   QpBuildResult build_problem(
-    ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, int horizon,
+    ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start, int horizon,
     double safety_margin) const;
   PathConstraintsResult compute_path_bounds(
-    ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, int horizon,
+    ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start, int horizon,
     double safety_margin) const;
   // Updates the latest solution and returns its first command.
   AppliedSolution apply_solution(
-    const ReferencePath & path, const VehicleState & state, int horizon,
+    const ReferencePath & path, const HorizonStart & start, int horizon,
     const QpSolution & solution);
   // Returns the command of the next step of the latest solution.
   SolverCommand apply_previous_control();

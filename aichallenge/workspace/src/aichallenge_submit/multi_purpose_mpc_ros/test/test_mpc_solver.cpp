@@ -63,7 +63,6 @@ struct Fixture
     path.update_simple_path_constraints(horizon, safety_margin(vehicle_width));
     const PathPosition position = locate_on_path(path, pose);
     state.pose = pose;
-    state.wp_id = position.wp_id;
     state.s = position.s;
   }
 };
@@ -115,7 +114,6 @@ TEST(MpcSolver, OpenPathNearEndUsesLastRowOfSimplePathConstraints)
   VehicleState state;
   const PathPosition position = locate_on_path(path, pose_near_end);
   state.pose = pose_near_end;
-  state.wp_id = position.wp_id;
   state.s = position.s;
   MpcSolver solver(make_params());
   // The last row is wider than the narrow band at the start, so the rows can be told apart.
@@ -239,9 +237,9 @@ TEST(MpcSolver, WpIdOffsetIsAppliedOncePerCycle)
   MpcSolver solver(make_params());
   const int expected_wp_id = start_wp_id + wp_id_offset;
 
-  solver.solve(f.path, f.map, f.state);
+  const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);
 
-  EXPECT_EQ(f.state.wp_id, expected_wp_id);
+  EXPECT_EQ(actual.horizon_start_wp_id, expected_wp_id);
 }
 
 }  // namespace

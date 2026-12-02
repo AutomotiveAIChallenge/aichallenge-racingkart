@@ -35,13 +35,11 @@ struct PathPosition
   double s{0.0};  // [m]
 };
 
-// State of the vehicle along the reference path (BicycleModel in Python).
+// Pose of the vehicle and its distance along the reference path (BicycleModel in Python).
 struct VehicleState
 {
   Pose2d pose;
   double s{0.0};  // distance along the path [m]
-  int wp_id{0};
-  SpatialState spatial_state;
 };
 
 // t2s in Python.
