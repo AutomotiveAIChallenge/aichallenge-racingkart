@@ -261,6 +261,30 @@ TEST(MpcController, VMaxUpdateKeepsReferenceVelocityOfTrajectory)
   EXPECT_DOUBLE_EQ(actual.solver.problem.q[index_of_v0_cost], expected);
 }
 
+TEST(MpcController, ApplyTuningWritesOnlySetValuesToConfig)
+{
+  // v_max stays in km/h in the config; the values that are not set keep the config values.
+  MpcControllerConfig config = make_default_config();
+  const MpcControllerConfig original = config;
+  const double new_v_max_kmh = 10.0;
+  const double new_q1 = 1.0;
+  const int new_wp_id_offset = 5;
+  TuningUpdate update;
+  update.v_max_kmh = new_v_max_kmh;
+  update.q[1] = new_q1;
+  update.wp_id_offset = new_wp_id_offset;
+
+  apply_tuning(config, update);
+
+  EXPECT_DOUBLE_EQ(config.v_max_kmh, new_v_max_kmh);
+  EXPECT_DOUBLE_EQ(config.q[0], original.q[0]);
+  EXPECT_DOUBLE_EQ(config.q[1], new_q1);
+  EXPECT_DOUBLE_EQ(config.q[2], original.q[2]);
+  EXPECT_EQ(config.wp_id_offset, new_wp_id_offset);
+  EXPECT_DOUBLE_EQ(config.ay_max, original.ay_max);
+  EXPECT_DOUBLE_EQ(config.steering_tire_angle_gain_var, original.steering_tire_angle_gain_var);
+}
+
 TEST(MpcController, YawFromQuaternionOfRotationAroundZ)
 {
   const double yaw = 0.5;

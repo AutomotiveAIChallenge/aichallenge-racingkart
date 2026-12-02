@@ -70,6 +70,10 @@ struct TuningUpdate
   std::optional<int> wp_id_offset;
 };
 
+// Writes the set values of the update into the config (v_max stays in km/h), so that a controller
+// created from the config uses them.
+void apply_tuning(MpcControllerConfig & config, const TuningUpdate & update);
+
 struct ControlResult
 {
   // Command with the steering gain applied, and the command before the gain.

@@ -301,6 +301,43 @@ std::vector<LogMessage> MpcController::update_v2x(
   return log_messages;
 }
 
+void apply_tuning(MpcControllerConfig & config, const TuningUpdate & update)
+{
+  if (update.v_max_kmh) {
+    config.v_max_kmh = *update.v_max_kmh;
+  }
+  if (update.steering_tire_angle_gain_var) {
+    config.steering_tire_angle_gain_var = *update.steering_tire_angle_gain_var;
+  }
+  for (std::size_t i = 0; i < update.q.size(); ++i) {
+    if (update.q[i]) {
+      config.q[i] = *update.q[i];
+    }
+  }
+  for (std::size_t i = 0; i < update.r.size(); ++i) {
+    if (update.r[i]) {
+      config.r[i] = *update.r[i];
+    }
+  }
+  for (std::size_t i = 0; i < update.qn.size(); ++i) {
+    if (update.qn[i]) {
+      config.qn[i] = *update.qn[i];
+    }
+  }
+  if (update.ay_max) {
+    config.ay_max = *update.ay_max;
+  }
+  if (update.accel_low_pass_gain) {
+    config.accel_low_pass_gain = *update.accel_low_pass_gain;
+  }
+  if (update.steer_low_pass_gain) {
+    config.steer_low_pass_gain = *update.steer_low_pass_gain;
+  }
+  if (update.wp_id_offset) {
+    config.wp_id_offset = *update.wp_id_offset;
+  }
+}
+
 void MpcController::update_tuning(const TuningUpdate & update)
 {
   MpcSolverParams params = solver_.params();

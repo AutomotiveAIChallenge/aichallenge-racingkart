@@ -116,11 +116,6 @@ rcl_interfaces::msg::SetParametersResult MpcControllerNode::on_parameters(
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
-  if (!controller_) {
-    // The parameters may be set before the controller is created (same as Python).
-    RCLCPP_WARN(get_logger(), "skipped the parameter update: the MPC is not initialized yet");
-    return result;
-  }
 
   TuningUpdate update;
   for (const auto & p : parameters) {
@@ -150,7 +145,12 @@ rcl_interfaces::msg::SetParametersResult MpcControllerNode::on_parameters(
     }
     RCLCPP_WARN(get_logger(), "%s was updated to '%s'", name.c_str(), p.value_to_string().c_str());
   }
-  controller_->update_tuning(update);
+  // Also kept in the config, so that a change made before the controller is created (before the
+  // odometry and the trajectory arrive) is used when it is created.
+  apply_tuning(config_.controller, update);
+  if (controller_) {
+    controller_->update_tuning(update);
+  }
   return result;
 }
 
