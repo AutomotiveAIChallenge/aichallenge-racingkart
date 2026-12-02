@@ -40,6 +40,7 @@ if(BUILD_TESTING)
   foreach(name IN ITEMS
     geometry
     mpc_controller
+    mpc_qp
     mpc_solver
     occupancy_grid_map
     osqp_solver

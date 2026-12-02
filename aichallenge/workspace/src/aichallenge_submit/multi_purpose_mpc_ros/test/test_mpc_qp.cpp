@@ -1,0 +1,157 @@
+#include "mpc_qp.hpp"
+#include "test_utils.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
+#include <vector>
+
+namespace multi_purpose_mpc_ros
+{
+namespace
+{
+using test::make_band_map;
+using test::make_straight_path;
+
+constexpr int horizon = 5;
+constexpr double v_max = 10.0;
+constexpr double ay_max = 6.5;
+constexpr double max_steering_rate = 0.2;
+constexpr double ts = 0.025;
+constexpr double q_e_y = 3000000.0;
+// Path bounds of e_y for every step.
+constexpr double bound_ub = 1.0;
+constexpr double bound_lb = -0.5;
+
+// Layout of l and u: [-x0, uq] (3 (N + 1)), state bounds (3 (N + 1)), input bounds (2 N) and the
+// steering rate (N - 1).
+constexpr std::size_t state_bounds_begin = n_states * (horizon + 1);
+constexpr std::size_t input_bounds_begin = 2 * n_states * (horizon + 1);
+constexpr std::size_t rate_bounds_begin = input_bounds_begin + n_inputs * horizon;
+
+MpcSolverParams make_params()
+{
+  MpcSolverParams p;
+  p.horizon = horizon;
+  p.q = {q_e_y, 90000000.0, 100000.0};
+  p.r = {100000.0, 0.0};
+  p.qn = {1000000.0, 1000.0, 10000.0};
+  p.v_max = v_max;
+  p.kappa_max = std::tan(32.0 * pi / 180.0) / 1.087;
+  p.ay_max = ay_max;
+  p.max_steering_rate = max_steering_rate;
+  p.use_max_kappa_pred = false;
+  p.wheel_base = 1.087;
+  p.ts = ts;
+  return p;
+}
+
+QpInputs make_inputs()
+{
+  QpInputs inputs;
+  inputs.horizon = horizon;
+  inputs.start_wp_id = 2;
+  inputs.predicted_kappa.assign(horizon, 0.0);
+  inputs.path_bounds.ub.assign(horizon, bound_ub);
+  inputs.path_bounds.lb.assign(horizon, bound_lb);
+  return inputs;
+}
+
+class BuildQpTest : public ::testing::Test
+{
+protected:
+  OccupancyGridMap map_ = make_band_map();
+  ReferencePath path_ = *make_straight_path(map_);
+};
+
+TEST_F(BuildQpTest, ProblemSizeIsDeterminedByHorizon)
+{
+  // Variables: 3 states x (N + 1) + 2 inputs x N = 18 + 10.
+  // Constraints: dynamics 18 + bounds of all the variables 28 + steering rate (N - 1) 4.
+  const int expected_variables = 28;
+  const int expected_constraints = 50;
+
+  const QpProblem actual = build_qp(path_, make_params(), make_inputs());
+
+  EXPECT_EQ(actual.p.cols, expected_variables);
+  EXPECT_EQ(actual.a.rows, expected_constraints);
+  EXPECT_EQ(actual.u.size(), static_cast<std::size_t>(expected_constraints));
+}
+
+TEST_F(BuildQpTest, SpeedUpperBoundIsLoweredByPredictedCurvature)
+{
+  // sqrt(ay_max / |kappa|) = sqrt(6.5 / 0.1) = 8.06 m/s < v_max for the step of the curvature.
+  QpInputs inputs = make_inputs();
+  inputs.predicted_kappa[1] = -0.1;
+  const double expected_v1_bound = std::sqrt(ay_max / 0.1);
+
+  const QpProblem actual = build_qp(path_, make_params(), inputs);
+
+  EXPECT_DOUBLE_EQ(actual.u[input_bounds_begin], v_max);
+  EXPECT_NEAR(actual.u[input_bounds_begin + n_inputs * 1], expected_v1_bound, 1e-9);
+  EXPECT_DOUBLE_EQ(actual.u[input_bounds_begin + n_inputs * 2], v_max);
+}
+
+TEST_F(BuildQpTest, MaxKappaPredUsesLargestCurvatureOfLaterSteps)
+{
+  // With use_max_kappa_pred, the steps up to the curvature at step 3 are limited by it.
+  MpcSolverParams params = make_params();
+  params.use_max_kappa_pred = true;
+  QpInputs inputs = make_inputs();
+  inputs.predicted_kappa[3] = 0.2;
+  const double expected_bound = std::sqrt(ay_max / 0.2);
+
+  const QpProblem actual = build_qp(path_, params, inputs);
+
+  for (int n = 0; n <= 3; ++n) {
+    EXPECT_NEAR(actual.u[input_bounds_begin + n_inputs * n], expected_bound, 1e-9) << "step " << n;
+  }
+  EXPECT_DOUBLE_EQ(actual.u[input_bounds_begin + n_inputs * 4], v_max);
+}
+
+TEST_F(BuildQpTest, SteeringRateBoundsAreMaxSteeringRateTimesTs)
+{
+  const double expected = max_steering_rate * ts;
+
+  const QpProblem actual = build_qp(path_, make_params(), make_inputs());
+
+  for (int i = 0; i < horizon - 1; ++i) {
+    EXPECT_DOUBLE_EQ(actual.l[rate_bounds_begin + i], -expected);
+    EXPECT_DOUBLE_EQ(actual.u[rate_bounds_begin + i], expected);
+  }
+}
+
+TEST_F(BuildQpTest, LateralBoundsAreThePathBoundsAndReferenceIsTheirMiddle)
+{
+  // e_y_0 is fixed to the initial state; e_y_1 ... e_y_N are bounded by the path bounds, and the
+  // linear cost of e_y_n is -Q[0] * (middle of the bounds) for n = 1 ... N - 1.
+  QpInputs inputs = make_inputs();
+  inputs.initial_state.e_y = 0.3;
+  const double expected_cost = -q_e_y * (bound_ub + bound_lb) / 2;
+
+  const QpProblem actual = build_qp(path_, make_params(), inputs);
+
+  EXPECT_DOUBLE_EQ(actual.l[state_bounds_begin], 0.3);
+  EXPECT_DOUBLE_EQ(actual.u[state_bounds_begin], 0.3);
+  for (int n = 1; n <= horizon; ++n) {
+    EXPECT_DOUBLE_EQ(actual.l[state_bounds_begin + n_states * n], bound_lb) << "step " << n;
+    EXPECT_DOUBLE_EQ(actual.u[state_bounds_begin + n_states * n], bound_ub) << "step " << n;
+  }
+  for (int n = 1; n < horizon; ++n) {
+    EXPECT_DOUBLE_EQ(actual.q[n_states * n], expected_cost) << "step " << n;
+  }
+}
+
+TEST_F(BuildQpTest, PathBoundsOfOtherLengthThrow)
+{
+  QpInputs inputs = make_inputs();
+  inputs.path_bounds.ub.pop_back();
+  inputs.path_bounds.lb.pop_back();
+
+  EXPECT_THROW(build_qp(path_, make_params(), inputs), std::logic_error);
+}
+
+}  // namespace
+}  // namespace multi_purpose_mpc_ros
