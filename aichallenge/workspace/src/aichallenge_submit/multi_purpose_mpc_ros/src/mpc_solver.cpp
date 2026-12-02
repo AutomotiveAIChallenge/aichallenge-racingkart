@@ -112,57 +112,11 @@ MpcSolverResult MpcSolver::solve(
   start.spatial_state = to_spatial_state(path.get_waypoint(current_wp_id), state.pose);
   result.horizon_start_wp_id = start.wp_id;
 
-  const std::vector<double> kappa_pred = predicted_curvature(horizon);
-  // Builds the QP with the safety margin; the path bounds may relax the table (known issue).
-  const auto build = [&](const double qp_margin) {
-    PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, qp_margin);
-    result.log_messages.insert(
-      result.log_messages.end(), path_bounds.log_messages.begin(), path_bounds.log_messages.end());
-    QpInputs inputs;
-    inputs.horizon = horizon;
-    inputs.start_wp_id = start.wp_id;
-    inputs.initial_state = start.spatial_state;
-    inputs.predicted_kappa = kappa_pred;
-    inputs.path_bounds = std::move(path_bounds.bounds);
-    return build_qp(path, params_, inputs);
-  };
-
-  const double margin = safety_margin(params_.vehicle_width);
-  result.problem = build(margin);
-  result.solution = solve_qp(result.problem);
-  result.setup_count = 1;
-  // Text of the first OSQP failure in this cycle, reported once.
-  std::optional<std::string> solver_error;
-  if (result.solution.failed) {
-    solver_error = result.solution.status_text;
-  }
-
-  if (!result.solution.has_solution) {
-    // Infeasible or failed: relax the safety margin step by step.
-    for (int i = 1; i <= n_relaxation_steps; ++i) {
-      const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
-      result.problem = build(relaxed);
-      result.solution = solve_qp(result.problem);
-      ++result.setup_count;
-      if (result.solution.failed && !solver_error) {
-        solver_error = result.solution.status_text;
-      }
-      if (infeasibility_counter_ == 0 && result.solution.has_solution) {
-        if (last_solved_wp_id_ != start.wp_id) {
-          result.log_messages.push_back(
-            {LogMessageKind::SafetyMarginRelaxed,
-             "Relaxed safety margin by " + format_double(relaxed) + " (" +
-               std::to_string(n_relaxation_steps - i) + "/5) to solve the problem"});
-        }
-        break;
-      }
-    }
-  }
-
-  if (solver_error) {
-    result.log_messages.push_back(
-      {LogMessageKind::QpSolverFailed, "QP solver failed: " + *solver_error});
-  }
+  SolveAttempts attempts = solve_with_relaxation(path, map, start, horizon);
+  result.problem = std::move(attempts.problem);
+  result.solution = std::move(attempts.solution);
+  result.setup_count = attempts.setup_count;
+  result.log_messages = std::move(attempts.log_messages);
 
   SolverCommand command;
   if (result.solution.has_solution) {
@@ -184,6 +138,56 @@ MpcSolverResult MpcSolver::solve(
   }
   result.prediction = current_prediction_;
   return result;
+}
+
+SolveAttempts MpcSolver::solve_with_relaxation(
+  const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
+  const int horizon)
+{
+  const std::vector<double> kappa_pred = predicted_curvature(horizon);
+  const double margin = safety_margin(params_.vehicle_width);
+  SolveAttempts attempts;
+  // Text of the first OSQP failure in this cycle, reported once.
+  std::optional<std::string> solver_error;
+  // Step 0 uses the full safety margin; steps 1 to 5 relax it to 4/5, 3/5, ..., 0.
+  for (int step = 0; step <= n_relaxation_steps; ++step) {
+    const double step_margin = margin * ((n_relaxation_steps - step) / 5.0);
+    // The path bounds may relax the row of the table in place (known issue).
+    PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, step_margin);
+    attempts.log_messages.insert(
+      attempts.log_messages.end(), path_bounds.log_messages.begin(),
+      path_bounds.log_messages.end());
+    const QpInputs inputs{
+      horizon, start.wp_id, start.spatial_state, kappa_pred, std::move(path_bounds.bounds)};
+    attempts.problem = build_qp(path, params_, inputs);
+    attempts.solution = solve_qp(attempts.problem);
+    ++attempts.setup_count;
+    if (attempts.solution.failed && !solver_error) {
+      solver_error = attempts.solution.status_text;
+    }
+    if (!attempts.solution.has_solution) {
+      continue;
+    }
+    if (step == 0) {
+      break;
+    }
+    // As in Python, a relaxed solution ends the relaxation only when the previous cycle was solved;
+    // otherwise the margin is relaxed down to 0.
+    if (infeasibility_counter_ == 0) {
+      if (last_solved_wp_id_ != start.wp_id) {
+        attempts.log_messages.push_back(
+          {LogMessageKind::SafetyMarginRelaxed,
+           "Relaxed safety margin by " + format_double(step_margin) + " (" +
+             std::to_string(n_relaxation_steps - step) + "/5) to solve the problem"});
+      }
+      break;
+    }
+  }
+  if (solver_error) {
+    attempts.log_messages.push_back(
+      {LogMessageKind::QpSolverFailed, "QP solver failed: " + *solver_error});
+  }
+  return attempts;
 }
 
 AppliedSolution MpcSolver::apply_solution(

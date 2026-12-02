@@ -41,6 +41,15 @@ struct HorizonStart
   SpatialState spatial_state;  // vehicle state relative to the current waypoint
 };
 
+// QPs solved in one cycle: the last QP, its solution, the number of setups and the log messages.
+struct SolveAttempts
+{
+  QpProblem problem;
+  QpSolution solution;
+  int setup_count{0};
+  std::vector<LogMessage> log_messages;
+};
+
 // Velocity and steering commands of the solver.
 struct SolverCommand
 {
@@ -88,6 +97,11 @@ private:
   PathConstraintsResult compute_path_bounds(
     const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
     int horizon, double safety_margin);
+  // Solves the QP, relaxing the safety margin step by step while the problem is infeasible or
+  // OSQP fails.
+  SolveAttempts solve_with_relaxation(
+    const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
+    int horizon);
   // Updates the latest solution and returns its first command.
   AppliedSolution apply_solution(
     const ReferencePath & path, const HorizonStart & start, int horizon,
