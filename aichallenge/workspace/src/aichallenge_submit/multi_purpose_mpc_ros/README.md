@@ -81,7 +81,7 @@ colcon test --packages-select multi_purpose_mpc_ros --ctest-args -R test_geometr
 | テスト | 内容 |
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc_solver` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats` の単体テスト |
-| `test_mpc_controller_node` | ノードの結合テスト（ROS 2 を起動し、`/control/command/control_cmd` が出ることを確かめる） |
+| `test_mpc_controller_node` | ノードの結合テスト（ROS 2 を起動し、`/control/command/control_cmd` が出ることを確かめる）と、入力の古さの判定（`is_stale()`）の単体テスト |
 
 - `KnownIssue_` で始まるテストは、Python 版から引き継いだ既知の問題の現在の挙動を固定しています。問題を直すときは、テストも一緒に書き換えます。
 - `test/test_v2x_vehicle_tracker.py`（Python 版の pytest）は CMake に登録しておらず、`colcon test` では実行されません。

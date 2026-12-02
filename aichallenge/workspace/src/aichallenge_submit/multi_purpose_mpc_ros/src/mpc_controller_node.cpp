@@ -22,6 +22,8 @@ constexpr char package_name[] = "multi_purpose_mpc_ros";
 // Messages that can be printed every cycle are throttled per kind, about every 5 s as in
 // https://docs.autoware.org/main/contributing/coding-guidelines/ros-nodes/console-logging/
 constexpr int log_throttle_ms = 5000;
+// Inputs whose header stamp is older than this are reported (the control goes on with them).
+constexpr double input_timeout = 10.0;  // [s]
 // Only the latest samples matter to the V2X tracker (two samples per vehicle).
 constexpr std::size_t max_pending_v2x = 2;
 constexpr std::size_t stats_window_size = 50;
@@ -53,6 +55,11 @@ void log_banner(const rclcpp::Logger & logger, const std::string & message)
   RCLCPP_WARN(logger, "------------------------------------");
 }
 }  // namespace
+
+bool is_stale(const rclcpp::Time & stamp, const rclcpp::Time & now, const double timeout)
+{
+  return (now - stamp).seconds() > timeout;
+}
 
 MpcControllerNode::MpcControllerNode(const rclcpp::NodeOptions & options)
 : Node("mpc_controller", options), stats_(stats_window_size, stats_record_count_threshold)
@@ -216,6 +223,18 @@ void MpcControllerNode::on_timer()
         RCLCPP_INFO(get_logger(), "%s", line.c_str());
       }
     }
+  }
+  const rclcpp::Time odometry_stamp(odometry_->header.stamp);
+  if (is_stale(odometry_stamp, now, input_timeout)) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), log_throttle_ms,
+      "odometry is %.1f s old; the MPC keeps using it", (now - odometry_stamp).seconds());
+  }
+  const rclcpp::Time trajectory_stamp(trajectory_->header.stamp);
+  if (is_stale(trajectory_stamp, now, input_timeout)) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), log_throttle_ms,
+      "trajectory is %.1f s old; the MPC keeps using it", (now - trajectory_stamp).seconds());
   }
   const auto start = ExecutionStats::Clock::now();
   const ControlResult result = controller_->run(*odometry_, *trajectory_, now, control_enabled_);

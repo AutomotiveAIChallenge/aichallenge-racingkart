@@ -1,5 +1,6 @@
 // Integration test of MpcControllerNode: checks only the wiring (parameters, subscriptions, timer
 // and publisher). The control logic is covered by the unit tests and test_golden_equivalence.
+// Also the unit tests of is_stale(), the input check of the node.
 
 #include "mpc_controller_node.hpp"
 
@@ -79,10 +80,10 @@ TEST_F(MpcControllerNodeTest, PublishesControlCommandAfterReceivingOdometryAndTr
 {
   // Arrange
   const std::string share = ament_index_cpp::get_package_share_directory("multi_purpose_mpc_ros");
-  const Trajectory trajectory = read_trajectory_csv(
+  Trajectory trajectory = read_trajectory_csv(
     ament_index_cpp::get_package_share_directory("simple_trajectory_generator") + "/" +
     trajectory_csv);
-  const Odometry odometry = make_odometry_at_start(trajectory);
+  Odometry odometry = make_odometry_at_start(trajectory);
 
   rclcpp::NodeOptions options;
   options.parameter_overrides({{"config_path", share + "/" + config_file}});
@@ -104,6 +105,9 @@ TEST_F(MpcControllerNodeTest, PublishesControlCommandAfterReceivingOdometryAndTr
   // Act: publish the inputs until the node publishes a command.
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   while (!received && std::chrono::steady_clock::now() < deadline) {
+    // Fresh stamps, as the real inputs have (older ones are reported as stale).
+    odometry.header.stamp = io_node->now();
+    trajectory.header.stamp = odometry.header.stamp;
     odometry_pub->publish(odometry);
     trajectory_pub->publish(trajectory);
     executor.spin_some(std::chrono::milliseconds(50));
@@ -114,5 +118,29 @@ TEST_F(MpcControllerNodeTest, PublishesControlCommandAfterReceivingOdometryAndTr
   EXPECT_GT(received->longitudinal.speed, 0.0F);
 }
 
+
+TEST(IsStaleTest, StampNewerThanTheTimeoutIsFresh)
+{
+  const rclcpp::Time now(100, 0, RCL_ROS_TIME);
+  EXPECT_FALSE(is_stale(rclcpp::Time(95, 0, RCL_ROS_TIME), now, 10.0));
+}
+
+TEST(IsStaleTest, StampExactlyAtTheTimeoutIsFresh)
+{
+  const rclcpp::Time now(100, 0, RCL_ROS_TIME);
+  EXPECT_FALSE(is_stale(rclcpp::Time(90, 0, RCL_ROS_TIME), now, 10.0));
+}
+
+TEST(IsStaleTest, StampOlderThanTheTimeoutIsStale)
+{
+  const rclcpp::Time now(100, 0, RCL_ROS_TIME);
+  EXPECT_TRUE(is_stale(rclcpp::Time(89, 500000000, RCL_ROS_TIME), now, 10.0));
+}
+
+TEST(IsStaleTest, StampAheadOfNowIsFresh)
+{
+  const rclcpp::Time now(100, 0, RCL_ROS_TIME);
+  EXPECT_FALSE(is_stale(rclcpp::Time(130, 0, RCL_ROS_TIME), now, 10.0));
+}
 }  // namespace
 }  // namespace multi_purpose_mpc_ros

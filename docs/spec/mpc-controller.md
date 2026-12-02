@@ -311,6 +311,8 @@ C++ 版は、Python 版がオブジェクトの中で書き換えている状態
 
 受信は Python 版と同じ通常のコールバックで、single-threaded executor なのでロックは使わない。
 
+毎周期、制御の前に odometry と trajectory の header の stamp を現在時刻と比べ、10 秒より古ければ、それぞれ WARN を出す（判定は `is_stale()`、ログは `MpcControllerNode::on_timer` で 5 秒に 1 回に間引く）。制御は古い入力のまま続ける。trajectory は `simple_trajectory_generator` が 1 秒ごとに stamp を更新して publish し直している。
+
 ## Python 版
 
 ### 処理の流れ
@@ -396,6 +398,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | コアを作る前の V2X | 直近 2 件を保持し、作った直後に渡す | 受信のたびに tracker を更新 |
 | 障害物が地図の端にかかるとき | 地図内の部分だけ描く | `IndexError` で止まる |
 | config の `v2x_obstacle_avoidance` 節 | 常に必須 | 障害物回避が有効なときだけ読む |
+| 古い入力 | odometry と trajectory の stamp が 10 秒より古ければ WARN を出す（制御は続ける） | 確かめない |
 
 | 項目 | C++ 版 | Python 版 |
 |---|---|---|
@@ -428,7 +431,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | テスト | 内容 |
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc_solver` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats` の単体テスト。既知の問題は `KnownIssue_` で始まるテストで現在の挙動を固定している |
-| `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを確かめる |
+| `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを確かめる。あわせて `is_stale()` の単体テスト |
 
 ### Python 版との等価性（移植時）
 
