@@ -12,29 +12,24 @@ namespace multi_purpose_mpc_ros
 namespace
 {
 constexpr double inf = std::numeric_limits<double>::infinity();
-}  // namespace
 
-QpProblem build_qp(
+// Linearized dynamics along the path: the entries of A for x_{n+1} = A x_n + B u_n, the constant
+// terms uq of the equality constraints and the reference inputs ur.
+struct Dynamics
+{
+  std::vector<MatrixEntry> a_entries;
+  std::vector<double> uq;
+  std::vector<double> ur;
+};
+
+Dynamics linearize_along_path(
   const ReferencePath & path, const MpcSolverParams & params, const QpInputs & inputs)
 {
   const int horizon = inputs.horizon;
-  const std::vector<double> & kappa_pred = inputs.predicted_kappa;
-  const PathBounds & bounds = inputs.path_bounds;
-
   const int nx_n = n_states * (horizon + 1);
-  const int nu_n = n_inputs * horizon;
-  const int n_vars = nx_n + nu_n;
-  const int n_rate = horizon - 1;
-
-  std::vector<MatrixEntry> a_entries;
-  std::vector<double> uq(static_cast<std::size_t>(n_states * horizon), 0.0);
-  std::vector<double> ur(static_cast<std::size_t>(nu_n), 0.0);
-  std::vector<double> umax_dyn(static_cast<std::size_t>(nu_n));
-  for (int n = 0; n < horizon; ++n) {
-    umax_dyn[static_cast<std::size_t>(n_inputs * n)] = params.v_max;
-    umax_dyn[static_cast<std::size_t>(n_inputs * n + 1)] = params.kappa_max;
-  }
-
+  Dynamics dynamics;
+  dynamics.uq.assign(static_cast<std::size_t>(n_states * horizon), 0.0);
+  dynamics.ur.assign(static_cast<std::size_t>(n_inputs * horizon), 0.0);
   for (int n = 0; n < horizon; ++n) {
     const Waypoint & current = path.get_waypoint(inputs.start_wp_id + n);
     const Waypoint & next = path.get_waypoint(inputs.start_wp_id + n + 1);
@@ -47,18 +42,28 @@ QpProblem build_qp(
     const LinearizedModel lin = linearize(v_ref, kappa_ref, delta_s);
     for (int r = 0; r < n_states; ++r) {
       for (int c = 0; c < n_states; ++c) {
-        a_entries.push_back({(n + 1) * n_states + r, n * n_states + c, lin.a[r][c]});
+        dynamics.a_entries.push_back({(n + 1) * n_states + r, n * n_states + c, lin.a[r][c]});
       }
       for (int c = 0; c < n_inputs; ++c) {
-        a_entries.push_back({(n + 1) * n_states + r, nx_n + n * n_inputs + c, lin.b[r][c]});
+        dynamics.a_entries.push_back(
+          {(n + 1) * n_states + r, nx_n + n * n_inputs + c, lin.b[r][c]});
       }
-      uq[static_cast<std::size_t>(n * n_states + r)] =
+      dynamics.uq[static_cast<std::size_t>(n * n_states + r)] =
         (lin.b[r][0] * v_ref + lin.b[r][1] * kappa_ref) - lin.f[r];
     }
-    ur[static_cast<std::size_t>(n * n_inputs)] = v_ref;
-    ur[static_cast<std::size_t>(n * n_inputs + 1)] = kappa_ref;
+    dynamics.ur[static_cast<std::size_t>(n * n_inputs)] = v_ref;
+    dynamics.ur[static_cast<std::size_t>(n * n_inputs + 1)] = kappa_ref;
+  }
+  return dynamics;
+}
 
-    // Speed limit from the predicted curvature.
+// Upper bounds of the inputs [v_0, kappa_0, v_1, ...]: v_max lowered by the lateral acceleration
+// limit for the predicted curvature, and kappa_max.
+std::vector<double> input_upper_bounds(const MpcSolverParams & params, const QpInputs & inputs)
+{
+  const std::vector<double> & kappa_pred = inputs.predicted_kappa;
+  std::vector<double> umax_dyn(static_cast<std::size_t>(n_inputs * inputs.horizon));
+  for (int n = 0; n < inputs.horizon; ++n) {
     double kappa_abs = std::abs(kappa_pred[static_cast<std::size_t>(n)]);
     if (params.use_max_kappa_pred) {
       for (std::size_t i = static_cast<std::size_t>(n); i < kappa_pred.size(); ++i) {
@@ -66,28 +71,47 @@ QpProblem build_qp(
       }
     }
     const double vmax_dyn = std::sqrt(params.ay_max / (std::abs(kappa_abs) + 1e-12));
-    double & umax_v = umax_dyn[static_cast<std::size_t>(n_inputs * n)];
-    umax_v = std::min(vmax_dyn, umax_v);
+    umax_dyn[static_cast<std::size_t>(n_inputs * n)] = std::min(vmax_dyn, params.v_max);
+    umax_dyn[static_cast<std::size_t>(n_inputs * n + 1)] = params.kappa_max;
   }
+  return umax_dyn;
+}
 
-  if (static_cast<int>(bounds.ub.size()) != horizon) {
+// Bounds of the states [e_y, e_psi, t] x (N + 1) and the reference e_y (middle of the bounds).
+struct StateBounds
+{
+  std::vector<double> xmin;
+  std::vector<double> xmax;
+  std::vector<double> xr;
+};
+
+StateBounds state_bounds(const QpInputs & inputs)
+{
+  const PathBounds & bounds = inputs.path_bounds;
+  if (static_cast<int>(bounds.ub.size()) != inputs.horizon) {
     throw std::logic_error("the path constraints do not match the horizon");
   }
-
-  // State bounds and references.
-  std::vector<double> xmin_dyn(static_cast<std::size_t>(nx_n), -inf);
-  std::vector<double> xmax_dyn(static_cast<std::size_t>(nx_n), inf);
-  std::vector<double> xr(static_cast<std::size_t>(nx_n), 0.0);
-  xmin_dyn[0] = inputs.initial_state.e_y;
-  xmax_dyn[0] = inputs.initial_state.e_y;
-  for (int n = 0; n < horizon; ++n) {
-    const std::size_t i = static_cast<std::size_t>(n_states * (n + 1));
-    xmin_dyn[i] = bounds.lb[static_cast<std::size_t>(n)];
-    xmax_dyn[i] = bounds.ub[static_cast<std::size_t>(n)];
-    xr[i] = (bounds.lb[static_cast<std::size_t>(n)] + bounds.ub[static_cast<std::size_t>(n)]) / 2;
+  const std::size_t nx_n = static_cast<std::size_t>(n_states * (inputs.horizon + 1));
+  StateBounds states{
+    std::vector<double>(nx_n, -inf), std::vector<double>(nx_n, inf),
+    std::vector<double>(nx_n, 0.0)};
+  states.xmin[0] = inputs.initial_state.e_y;
+  states.xmax[0] = inputs.initial_state.e_y;
+  for (std::size_t n = 0; n < bounds.ub.size(); ++n) {
+    const std::size_t i = n_states * (n + 1);
+    states.xmin[i] = bounds.lb[n];
+    states.xmax[i] = bounds.ub[n];
+    states.xr[i] = (bounds.lb[n] + bounds.ub[n]) / 2;
   }
+  return states;
+}
 
-  // Constraint matrix: [dynamics; identity; steering rate].
+// Constraint matrix [dynamics; identity; steering rate] from the entries of the dynamics.
+CscMatrix constraint_matrix(std::vector<MatrixEntry> a_entries, const int horizon)
+{
+  const int nx_n = n_states * (horizon + 1);
+  const int n_vars = nx_n + n_inputs * horizon;
+  const int n_rate = horizon - 1;
   for (int i = 0; i < nx_n; ++i) {
     a_entries.push_back({i, i, -1.0});
   }
@@ -98,11 +122,14 @@ QpProblem build_qp(
     a_entries.push_back({nx_n + n_vars + i, nx_n + n_inputs * i + 1, -1.0});
     a_entries.push_back({nx_n + n_vars + i, nx_n + n_inputs * (i + 1) + 1, 1.0});
   }
+  return make_csc_matrix(nx_n + n_vars + n_rate, n_vars, std::move(a_entries));
+}
 
-  QpProblem problem;
-  problem.a = make_csc_matrix(nx_n + n_vars + n_rate, n_vars, std::move(a_entries));
-
-  // Bounds: [-x0, uq] for the dynamics, state / input bounds and the steering rate.
+// Bounds l and u: [-x0, uq] for the dynamics, state / input bounds and the steering rate.
+void set_bounds(
+  QpProblem & problem, const MpcSolverParams & params, const QpInputs & inputs,
+  const std::vector<double> & uq, const StateBounds & states, const std::vector<double> & umax)
+{
   const double max_delta_change = params.max_steering_rate * params.ts;
   const std::vector<double> x0{
     inputs.initial_state.e_y, inputs.initial_state.e_psi, inputs.initial_state.t};
@@ -111,19 +138,26 @@ QpProblem build_qp(
   }
   problem.l.insert(problem.l.end(), uq.begin(), uq.end());
   problem.u = problem.l;
-  problem.l.insert(problem.l.end(), xmin_dyn.begin(), xmin_dyn.end());
-  problem.u.insert(problem.u.end(), xmax_dyn.begin(), xmax_dyn.end());
-  for (int n = 0; n < horizon; ++n) {
+  problem.l.insert(problem.l.end(), states.xmin.begin(), states.xmin.end());
+  problem.u.insert(problem.u.end(), states.xmax.begin(), states.xmax.end());
+  for (int n = 0; n < inputs.horizon; ++n) {
     problem.l.push_back(0.0);
     problem.l.push_back(-params.kappa_max);
   }
-  problem.u.insert(problem.u.end(), umax_dyn.begin(), umax_dyn.end());
-  for (int i = 0; i < n_rate; ++i) {
+  problem.u.insert(problem.u.end(), umax.begin(), umax.end());
+  for (int i = 0; i < inputs.horizon - 1; ++i) {
     problem.l.push_back(-max_delta_change);
     problem.u.push_back(max_delta_change);
   }
+}
 
-  // Cost: diag(Q, ..., Q, QN, R, ..., R).
+// Cost P = diag(Q, ..., Q, QN, R, ..., R) and q = -P [xr; ur].
+void set_cost(
+  QpProblem & problem, const MpcSolverParams & params, const int horizon,
+  const std::vector<double> & xr, const std::vector<double> & ur)
+{
+  const int nx_n = n_states * (horizon + 1);
+  const int n_vars = nx_n + n_inputs * horizon;
   std::vector<MatrixEntry> p_entries;
   for (int n = 0; n < horizon; ++n) {
     for (int r = 0; r < n_states; ++r) {
@@ -144,6 +178,20 @@ QpProblem build_qp(
     }
   }
   problem.p = make_csc_matrix(n_vars, n_vars, std::move(p_entries));
+}
+}  // namespace
+
+QpProblem build_qp(
+  const ReferencePath & path, const MpcSolverParams & params, const QpInputs & inputs)
+{
+  Dynamics dynamics = linearize_along_path(path, params, inputs);
+  const std::vector<double> umax = input_upper_bounds(params, inputs);
+  const StateBounds states = state_bounds(inputs);
+
+  QpProblem problem;
+  problem.a = constraint_matrix(std::move(dynamics.a_entries), inputs.horizon);
+  set_bounds(problem, params, inputs, dynamics.uq, states, umax);
+  set_cost(problem, params, inputs.horizon, states.xr, dynamics.ur);
   return problem;
 }
 
