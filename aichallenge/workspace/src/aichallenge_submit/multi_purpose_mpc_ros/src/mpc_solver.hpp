@@ -16,6 +16,16 @@
 namespace multi_purpose_mpc_ros
 {
 
+struct MpcSolverParams
+{
+  int horizon{20};  // N [waypoints]
+  QpParams qp;
+  int wp_id_offset{0};  // waypoints skipped to compensate the delay
+  bool use_obstacle_avoidance{false};
+  double wheel_base{0.0};     // [m]
+  double vehicle_width{0.0};  // [m]
+};
+
 struct MpcSolverResult
 {
   double v{0.0};         // velocity command [m/s]

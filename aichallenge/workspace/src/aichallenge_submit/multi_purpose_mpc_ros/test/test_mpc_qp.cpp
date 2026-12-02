@@ -31,10 +31,9 @@ constexpr std::size_t state_bounds_begin = n_states * (horizon + 1);
 constexpr std::size_t input_bounds_begin = 2 * n_states * (horizon + 1);
 constexpr std::size_t rate_bounds_begin = input_bounds_begin + n_inputs * horizon;
 
-MpcSolverParams make_params()
+QpParams make_params()
 {
-  MpcSolverParams p;
-  p.horizon = horizon;
+  QpParams p;
   p.q = {q_e_y, 90000000.0, 100000.0};
   p.r = {100000.0, 0.0};
   p.qn = {1000000.0, 1000.0, 10000.0};
@@ -43,7 +42,6 @@ MpcSolverParams make_params()
   p.ay_max = ay_max;
   p.max_steering_rate = max_steering_rate;
   p.use_max_kappa_pred = false;
-  p.wheel_base = 1.087;
   p.ts = ts;
   return p;
 }
@@ -97,7 +95,7 @@ TEST_F(BuildQpTest, SpeedUpperBoundIsLoweredByPredictedCurvature)
 TEST_F(BuildQpTest, MaxKappaPredUsesLargestCurvatureOfLaterSteps)
 {
   // With use_max_kappa_pred, the steps up to the curvature at step 3 are limited by it.
-  MpcSolverParams params = make_params();
+  QpParams params = make_params();
   params.use_max_kappa_pred = true;
   QpInputs inputs = make_inputs();
   inputs.predicted_kappa[3] = 0.2;

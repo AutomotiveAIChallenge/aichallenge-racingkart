@@ -159,7 +159,7 @@ SolveAttempts MpcSolver::solve_with_relaxation(
       path_bounds.log_messages.end());
     const QpInputs inputs{
       horizon, start.wp_id, start.spatial_state, kappa_pred, std::move(path_bounds.bounds)};
-    attempts.problem = build_qp(path, params_, inputs);
+    attempts.problem = build_qp(path, params_.qp, inputs);
     attempts.solution = solve_qp(attempts.problem);
     ++attempts.setup_count;
     if (attempts.solution.failed && !solver_error) {
@@ -201,7 +201,7 @@ AppliedSolution MpcSolver::apply_solution(
     control[i] = std::atan(control[i] * params_.wheel_base);
   }
 
-  const double max_delta_change = params_.max_steering_rate * params_.ts;
+  const double max_delta_change = params_.qp.max_steering_rate * params_.qp.ts;
   AppliedSolution applied;
   applied.command.v = control[0];
   applied.command.steering = std::clamp(

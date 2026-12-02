@@ -29,21 +29,21 @@ MpcSolverParams create_solver_params(const MpcControllerConfig & config)
   const double delta_max = config.delta_max_deg * (pi / 180.0);
   MpcSolverParams params;
   params.horizon = config.horizon;
-  params.q = config.q;
-  params.r = config.r;
-  params.qn = config.qn;
-  params.v_max = kmh_to_m_per_sec(config.v_max_kmh);
-  params.kappa_max = std::tan(delta_max) / config.wheel_base;
-  params.ay_max = config.ay_max;
+  params.qp.q = config.q;
+  params.qp.r = config.r;
+  params.qp.qn = config.qn;
+  params.qp.v_max = kmh_to_m_per_sec(config.v_max_kmh);
+  params.qp.kappa_max = std::tan(delta_max) / config.wheel_base;
+  params.qp.ay_max = config.ay_max;
   // The steering command is multiplied by the gain before the vehicle applies its steering rate
   // limit, so the MPC uses the rate limit divided by the gain.
-  params.max_steering_rate = config.steer_rate_max / config.steering_tire_angle_gain_var;
+  params.qp.max_steering_rate = config.steer_rate_max / config.steering_tire_angle_gain_var;
   params.wp_id_offset = config.wp_id_offset;
   params.use_obstacle_avoidance = config.use_obstacle_avoidance;
-  params.use_max_kappa_pred = config.use_max_kappa_pred;
+  params.qp.use_max_kappa_pred = config.use_max_kappa_pred;
   params.wheel_base = config.wheel_base;
   params.vehicle_width = config.vehicle_width;
-  params.ts = 1.0 / config.control_rate;
+  params.qp.ts = 1.0 / config.control_rate;
   return params;
 }
 
@@ -344,30 +344,30 @@ void MpcController::update_tuning(const TuningUpdate & update)
   if (update.v_max_kmh) {
     // v_max is an upper limit only: the reference velocity keeps coming from the trajectory.
     decel_v_max_ = kmh_to_m_per_sec(*update.v_max_kmh);
-    params.v_max = kmh_to_m_per_sec(*update.v_max_kmh);
+    params.qp.v_max = kmh_to_m_per_sec(*update.v_max_kmh);
   }
   if (update.steering_tire_angle_gain_var) {
     config_.steering_tire_angle_gain_var = *update.steering_tire_angle_gain_var;
     // The rate limit of the MPC depends on the gain (see create_solver_params).
-    params.max_steering_rate = config_.steer_rate_max / config_.steering_tire_angle_gain_var;
+    params.qp.max_steering_rate = config_.steer_rate_max / config_.steering_tire_angle_gain_var;
   }
   for (std::size_t i = 0; i < update.q.size(); ++i) {
     if (update.q[i]) {
-      params.q[i] = *update.q[i];
+      params.qp.q[i] = *update.q[i];
     }
   }
   for (std::size_t i = 0; i < update.r.size(); ++i) {
     if (update.r[i]) {
-      params.r[i] = *update.r[i];
+      params.qp.r[i] = *update.r[i];
     }
   }
   for (std::size_t i = 0; i < update.qn.size(); ++i) {
     if (update.qn[i]) {
-      params.qn[i] = *update.qn[i];
+      params.qp.qn[i] = *update.qn[i];
     }
   }
   if (update.ay_max) {
-    params.ay_max = *update.ay_max;
+    params.qp.ay_max = *update.ay_max;
   }
   if (update.accel_low_pass_gain) {
     config_.accel_low_pass_gain = *update.accel_low_pass_gain;

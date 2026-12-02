@@ -36,19 +36,19 @@ MpcSolverParams make_params()
 {
   MpcSolverParams p;
   p.horizon = horizon;
-  p.q = {3000000.0, 90000000.0, 100000.0};
-  p.r = {100000.0, 0.0};
-  p.qn = {1000000.0, 1000.0, 10000.0};
-  p.v_max = v_max;
-  p.kappa_max = std::tan(32.0 * pi / 180.0) / 1.087;
-  p.ay_max = 6.5;
-  p.max_steering_rate = max_steering_rate;
+  p.qp.q = {3000000.0, 90000000.0, 100000.0};
+  p.qp.r = {100000.0, 0.0};
+  p.qp.qn = {1000000.0, 1000.0, 10000.0};
+  p.qp.v_max = v_max;
+  p.qp.kappa_max = std::tan(32.0 * pi / 180.0) / 1.087;
+  p.qp.ay_max = 6.5;
+  p.qp.max_steering_rate = max_steering_rate;
   p.wp_id_offset = wp_id_offset;
   p.use_obstacle_avoidance = false;
-  p.use_max_kappa_pred = true;
+  p.qp.use_max_kappa_pred = true;
   p.wheel_base = 1.087;
   p.vehicle_width = vehicle_width;
-  p.ts = ts;
+  p.qp.ts = ts;
   return p;
 }
 
@@ -228,7 +228,7 @@ TEST(MpcSolver, SolverFailureUsesPreviousControlWithoutThrowing)
   // failure is reported once.
   Fixture f(pose_on_path);
   MpcSolverParams params = make_params();
-  params.kappa_max = -1.0;
+  params.qp.kappa_max = -1.0;
   MpcSolver solver(params);
   solver.update_simple_path_constraints(f.path);
   const std::size_t expected_failure_messages = 1;

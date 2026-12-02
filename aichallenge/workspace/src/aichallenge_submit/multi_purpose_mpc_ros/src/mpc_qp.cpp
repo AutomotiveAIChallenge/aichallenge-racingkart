@@ -23,7 +23,7 @@ struct Dynamics
 };
 
 Dynamics linearize_along_path(
-  const ReferencePath & path, const MpcSolverParams & params, const QpInputs & inputs)
+  const ReferencePath & path, const QpParams & params, const QpInputs & inputs)
 {
   const int horizon = inputs.horizon;
   const int nx_n = n_states * (horizon + 1);
@@ -59,7 +59,7 @@ Dynamics linearize_along_path(
 
 // Upper bounds of the inputs [v_0, kappa_0, v_1, ...]: v_max lowered by the lateral acceleration
 // limit for the predicted curvature, and kappa_max.
-std::vector<double> input_upper_bounds(const MpcSolverParams & params, const QpInputs & inputs)
+std::vector<double> input_upper_bounds(const QpParams & params, const QpInputs & inputs)
 {
   const std::vector<double> & kappa_pred = inputs.predicted_kappa;
   std::vector<double> umax_dyn(static_cast<std::size_t>(n_inputs * inputs.horizon));
@@ -127,7 +127,7 @@ CscMatrix constraint_matrix(std::vector<MatrixEntry> a_entries, const int horizo
 
 // Bounds l and u: [-x0, uq] for the dynamics, state / input bounds and the steering rate.
 void set_bounds(
-  QpProblem & problem, const MpcSolverParams & params, const QpInputs & inputs,
+  QpProblem & problem, const QpParams & params, const QpInputs & inputs,
   const std::vector<double> & uq, const StateBounds & states, const std::vector<double> & umax)
 {
   const double max_delta_change = params.max_steering_rate * params.ts;
@@ -153,7 +153,7 @@ void set_bounds(
 
 // Cost P = diag(Q, ..., Q, QN, R, ..., R) and q = -P [xr; ur].
 void set_cost(
-  QpProblem & problem, const MpcSolverParams & params, const int horizon,
+  QpProblem & problem, const QpParams & params, const int horizon,
   const std::vector<double> & xr, const std::vector<double> & ur)
 {
   const int nx_n = n_states * (horizon + 1);
@@ -182,7 +182,7 @@ void set_cost(
 }  // namespace
 
 QpProblem build_qp(
-  const ReferencePath & path, const MpcSolverParams & params, const QpInputs & inputs)
+  const ReferencePath & path, const QpParams & params, const QpInputs & inputs)
 {
   Dynamics dynamics = linearize_along_path(path, params, inputs);
   const std::vector<double> umax = input_upper_bounds(params, inputs);
