@@ -145,15 +145,13 @@ SolveAttempts MpcSolver::solve_with_relaxation(
   const int horizon)
 {
   const std::vector<double> kappa_pred = predict_kappa(horizon);
-  const double margin = safety_margin(params_.vehicle_width);
   SolveAttempts attempts;
   // Text of the first OSQP failure in this cycle, reported once.
   std::optional<std::string> solver_error;
-  // Step 0 uses the full safety margin; steps 1 to 5 relax it to 4/5, 3/5, ..., 0.
-  for (int step = 0; step <= n_relaxation_steps; ++step) {
-    const double step_margin = margin * ((n_relaxation_steps - step) / 5.0);
-    // The path bounds may relax the row of the table in place (known issue).
-    PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, step_margin);
+  // Builds the QP with the safety margin and solves it; true when it has a solution. The path
+  // bounds may relax the row of the table in place (known issue).
+  const auto solve_with_margin = [&](const double qp_margin) {
+    PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, qp_margin);
     attempts.log_messages.insert(
       attempts.log_messages.end(), path_bounds.log_messages.begin(),
       path_bounds.log_messages.end());
@@ -165,22 +163,25 @@ SolveAttempts MpcSolver::solve_with_relaxation(
     if (attempts.solution.failed && !solver_error) {
       solver_error = attempts.solution.status_text;
     }
-    if (!attempts.solution.has_solution) {
-      continue;
-    }
-    if (step == 0) {
-      break;
-    }
-    // As in Python, a relaxed solution ends the relaxation only when the previous cycle was solved;
-    // otherwise the margin is relaxed down to 0.
-    if (infeasibility_counter_ == 0) {
-      if (last_solved_wp_id_ != start.wp_id) {
-        attempts.log_messages.push_back(
-          {LogMessageKind::SafetyMarginRelaxed,
-           "Relaxed safety margin by " + format_double(step_margin) + " (" +
-             std::to_string(n_relaxation_steps - step) + "/5) to solve the problem"});
+    return attempts.solution.has_solution;
+  };
+
+  const double margin = safety_margin(params_.vehicle_width);
+  if (!solve_with_margin(margin)) {
+    // Infeasible or failed: relax the safety margin step by step (4/5, 3/5, ..., 0).
+    for (int i = 1; i <= n_relaxation_steps; ++i) {
+      const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
+      // As in Python, a relaxed solution ends the relaxation only when the previous cycle was
+      // solved; otherwise the margin is relaxed down to 0.
+      if (solve_with_margin(relaxed) && infeasibility_counter_ == 0) {
+        if (last_solved_wp_id_ != start.wp_id) {
+          attempts.log_messages.push_back(
+            {LogMessageKind::SafetyMarginRelaxed,
+             "Relaxed safety margin by " + format_double(relaxed) + " (" +
+               std::to_string(n_relaxation_steps - i) + "/5) to solve the problem"});
+        }
+        break;
       }
-      break;
     }
   }
   if (solver_error) {
