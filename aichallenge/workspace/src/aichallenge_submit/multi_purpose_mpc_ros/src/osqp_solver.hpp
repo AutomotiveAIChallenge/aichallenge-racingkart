@@ -1,6 +1,9 @@
 #ifndef OSQP_SOLVER_HPP_
 #define OSQP_SOLVER_HPP_
 
+// Thin wrapper of the OSQP C API (core, independent of the MPC): CSC matrices and solve_qp(),
+// which solves a QP with the same settings as the Python implementation.
+
 #include <string>
 #include <vector>
 

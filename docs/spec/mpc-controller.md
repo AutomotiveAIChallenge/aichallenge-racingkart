@@ -51,7 +51,8 @@ multi_purpose_mpc_ros/
 │   ├── spatial_bicycle_model.{hpp,cpp}  # 空間ベースのバイシクルモデル（コア）
 │   ├── occupancy_grid_map.{hpp,cpp}   # OGM の前処理と障害物の描き込み（コア）
 │   ├── v2x_vehicle_tracker.{hpp,cpp}  # V2X 他車両の速度推定と等速予測（コア）
-│   └── geometry.{hpp,cpp}             # line_aa の移植、角度の正規化（コア）
+│   ├── geometry.{hpp,cpp}             # line_aa の移植、角度の正規化（コア）
+│   └── log_message.hpp                # コアが返すログメッセージの種類と本文（コア）
 ├── multi_purpose_mpc_ros/    # Python 版
 │   ├── mpc_controller.py     # ROS 2 ノード（MPCController）
 │   ├── v2x_vehicle_tracker.py   # V2X 他車両の速度推定と等速予測（rclpy 非依存）
@@ -165,6 +166,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
   ├─ OccupancyGridMap           2 値化・穴埋め・障害物の描き込み
   └─ V2xVehicleTracker          V2X 他車両の速度推定と等速予測
   geometry                      line_aa の移植・角度の正規化（共通）
+  log_message                   コアが返すログメッセージ（共通）
 ```
 
 - ファイルはすべて `src/` にある。外部に公開しないので、ヘッダも `src/` に置いている。
@@ -189,6 +191,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
 | `V2xVehicleTracker` | コア | 車両ごとの直近 2 サンプルから速度を推定し、等速で予測する。警告は戻り値で返す | `V2XVehicleTracker` |
 | `osqp_solver` | コア | scipy と同じ形の CSC 行列（0 を落とし、行番号を昇順）を作り、OSQP を既定の設定で解く | `osqp.OSQP()` |
 | `geometry` | コア | `skimage.draw.line_aa` の移植、角度の正規化、正の剰余 | skimage、numpy |
+| `log_message` | コア | コアがログを出す代わりに返すメッセージ（`LogMessage`）とその種類（`LogMessageKind`）。ノードが種類ごとにログレベルを決めて出す（毎周期出うるものは種類ごとに 5 秒に 1 回に間引く） | `print()`、`get_logger()` |
 
 ## 処理の流れ（C++ 版）
 
@@ -266,7 +269,7 @@ OSQP で解く（毎回作り直し・既定の設定）
 
 ## QP の定式化
 
-C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()` で同じ（C++ 版は、周回しない経路の終端で horizon を縮める）。予測ホライズン N は waypoint 数（距離ベース）。waypoint 間隔は `reference_path.resolution`（0.6 m）なので、N=20 で約 12 m 先まで予測する。
+C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()` で同じ（C++ 版は、周回しない経路の終端で horizon を縮める）。変数と制約の行（A, l, u）の並びは `mpc_qp.hpp` の `build_qp()` のコメントにまとめてある。予測ホライズン N は waypoint 数（距離ベース）。waypoint 間隔は `reference_path.resolution`（0.6 m）なので、N=20 で約 12 m 先まで予測する。
 
 ### 変数
 

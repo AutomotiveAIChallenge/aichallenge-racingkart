@@ -1,6 +1,9 @@
 #ifndef MPC_SOLVER_HPP_
 #define MPC_SOLVER_HPP_
 
+// Solver of the spatial LTV MPC (core): MpcSolver predicts the curvature, computes the path
+// bounds, builds and solves the QP with relaxation, and falls back to the previous solution.
+
 #include "geometry.hpp"
 #include "log_message.hpp"
 #include "mpc_qp.hpp"

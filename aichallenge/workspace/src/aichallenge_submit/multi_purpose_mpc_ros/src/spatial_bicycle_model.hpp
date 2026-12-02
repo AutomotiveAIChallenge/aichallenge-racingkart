@@ -1,6 +1,9 @@
 #ifndef SPATIAL_BICYCLE_MODEL_HPP_
 #define SPATIAL_BICYCLE_MODEL_HPP_
 
+// Spatial bicycle model (core, pure functions): conversion between the map pose and the state
+// relative to the reference path, linearization and the safety margin.
+
 #include "geometry.hpp"
 #include "reference_path.hpp"
 

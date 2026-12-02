@@ -1,6 +1,9 @@
 #ifndef V2X_VEHICLE_TRACKER_HPP_
 #define V2X_VEHICLE_TRACKER_HPP_
 
+// Tracker of the V2X vehicles (core): velocity from the latest two samples and constant-velocity
+// predictions, turned into obstacles.
+
 #include "geometry.hpp"
 #include "log_message.hpp"
 #include "occupancy_grid_map.hpp"

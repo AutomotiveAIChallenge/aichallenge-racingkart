@@ -1,6 +1,9 @@
 #ifndef REFERENCE_PATH_HPP_
 #define REFERENCE_PATH_HPP_
 
+// Reference path (core): waypoints with the drivable width and the reference velocity, and the
+// position of the vehicle on the path.
+
 #include "geometry.hpp"
 #include "occupancy_grid_map.hpp"
 
@@ -33,6 +36,8 @@ struct Waypoint
   Point2d right_border_cell;
 };
 
+// Waypoints along the trajectory with the drivable width and the reference velocity (the path
+// part of ReferencePath in Python). Immutable after create().
 class ReferencePath
 {
 public:

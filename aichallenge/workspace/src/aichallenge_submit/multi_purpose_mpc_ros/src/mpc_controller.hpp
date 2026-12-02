@@ -1,6 +1,9 @@
 #ifndef MPC_CONTROLLER_HPP_
 #define MPC_CONTROLLER_HPP_
 
+// One control cycle of the MPC without rclcpp::Node (core): config, run-time tuning and
+// MpcController, which updates the path, the obstacles and the state, solves and makes commands.
+
 #include "log_message.hpp"
 #include "mpc_solver.hpp"
 #include "occupancy_grid_map.hpp"

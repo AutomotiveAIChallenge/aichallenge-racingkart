@@ -1,6 +1,9 @@
 #ifndef PATH_CONSTRAINTS_HPP_
 #define PATH_CONSTRAINTS_HPP_
 
+// Bounds of e_y over the horizon (core): from the map with obstacles each cycle, or from the
+// table without obstacles that MpcSolver keeps.
+
 #include "geometry.hpp"
 #include "log_message.hpp"
 #include "occupancy_grid_map.hpp"

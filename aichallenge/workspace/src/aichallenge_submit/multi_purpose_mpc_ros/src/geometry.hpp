@@ -1,6 +1,9 @@
 #ifndef GEOMETRY_HPP_
 #define GEOMETRY_HPP_
 
+// Geometry helpers shared by the core: points and poses, angle wrapping and the port of
+// skimage.draw.line_aa.
+
 #include <optional>
 #include <vector>
 

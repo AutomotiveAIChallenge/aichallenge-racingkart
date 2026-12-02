@@ -1,6 +1,8 @@
 #ifndef LOG_MESSAGE_HPP_
 #define LOG_MESSAGE_HPP_
 
+// Log messages that the core returns instead of logging; MpcControllerNode writes them.
+
 #include <string>
 
 namespace multi_purpose_mpc_ros

@@ -1,6 +1,9 @@
 #ifndef OCCUPANCY_GRID_MAP_HPP_
 #define OCCUPANCY_GRID_MAP_HPP_
 
+// Occupancy grid map (core): binarization of the PGM image, coordinate conversion and the
+// circular obstacles drawn on it.
+
 #include "geometry.hpp"
 
 #include <cstdint>

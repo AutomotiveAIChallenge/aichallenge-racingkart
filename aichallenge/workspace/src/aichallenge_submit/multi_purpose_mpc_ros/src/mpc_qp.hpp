@@ -1,6 +1,9 @@
 #ifndef MPC_QP_HPP_
 #define MPC_QP_HPP_
 
+// QP of the spatial LTV MPC built from its arguments only (core). MpcSolver calls build_qp()
+// for each safety margin it tries and solves the QP with solve_qp() (osqp_solver.hpp).
+
 #include "osqp_solver.hpp"
 #include "path_constraints.hpp"
 #include "reference_path.hpp"

@@ -1,6 +1,9 @@
 #ifndef MPC_CONTROLLER_NODE_HPP_
 #define MPC_CONTROLLER_NODE_HPP_
 
+// ROS 2 node of the MPC controller (node layer): subscriptions, timer, publishers, parameters
+// and the logs of the messages returned by the core.
+
 #include "config_loader.hpp"
 #include "execution_stats.hpp"
 #include "log_message.hpp"
