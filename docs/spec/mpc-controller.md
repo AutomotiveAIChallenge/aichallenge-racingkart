@@ -464,6 +464,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 |---|---|---|
 | 経路制約表がその場で書き換わる | `MpcSolver::compute_path_bounds()` / `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（Python 版は numpy の view）が書き換わり元に戻らない。同じ行を使う間、緩めた分が積み重なって境界が広がり、道路の幅を超えることもある |
 | 解けなくなると止まったまま回復しない | `MpcSolver::apply_previous_control()` / `MPC.get_control()` | 解き直しても解けないときは前回の解の続きを使い、それを使い切ると速度・舵角 0 を出す。走行可能な範囲の外に出て止まると、そのまま解けず回復しない |
+| kashiwanoha で障害物回避をオンにすると、初期位置・向きが AWSIM とずれているときに走り出せない | `update_path_constraints()` / `ReferencePath.update_path_constraints()` | 障害物回避の経路制約は、安全マージンを 0 まで緩めても、地図から測った道路の端より外に広がらない。道路の端に寄ると解けなくなり、上の「止まったまま回復しない」になる（下に詳細） |
 | 先頭の舵角変化が QP の外で制限される | `MpcSolver::apply_solution()` / `MPC.get_control()` の `np.clip(delta, ...)` | QP は u_0 と前回指令の差を制約しない。解いた後にクリップするため、予測軌跡と実際の指令が一致しない |
 | 舵角速度の制限を曲率の差にそのまま適用 | `build_qp()`（`constraint_bounds`） / `MPC._init_problem()` の `steering_rate_matrix` | QP の変数は曲率 κ なのに、上下限は舵角速度 × Ts。正しくは Δδ / (L cos²δ) で、舵角がほぼ 0 のときは約 9% 緩く、最大舵角（32°）では約 22% 厳しい |
 | `R[1] = 0` | `config.yaml`、`config_kashiwanoha.yaml` | 曲率にコストがなく、解が一意に定まりにくい |
@@ -473,6 +474,8 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 最寄り waypoint の全探索 | `find_closest_waypoint()` / `BicycleModel.get_closest_waypoint()` | 毎周期、全 waypoint との距離を計算している |
 
 経路制約表の書き換えは、C++ 版で行をコピーしてから緩めるように直すことを試したが、AWSIM の kashiwanoha で走行開始直後にスタックしたため見送った。kashiwanoha の安全マージン（`bicycle_model.width` 2.30 m / √2 ≈ 1.63 m）が道路の片側の幅（約 1.5 m）より大きく、表の値が上下とも 0 になって毎周期マージンを緩めて解き直している。表の行がその場で広がることで解ける状態が保たれており、直すと経路から外れたときに解けなくなり、止まったまま回復しない。直すには、kashiwanoha の車幅（安全マージン）の見直しや、解けなくなったときの回復と合わせて、AWSIM で調整する必要がある。単体テスト `KnownIssue_RelaxingSafetyMarginModifiesSimplePathConstraintsTable` で今の挙動を固定している。
+
+kashiwanoha で障害物回避をオンにして走り出せなかった件は、AWSIM のログと、kashiwanoha の地図・config・trajectory を使った一時的なテスト（簡単な車両モデルの閉ループ）で原因を確かめた。初期位置の向きは `imu_gnss_poser` がレースラインの向き（スタート地点で −110.8°）から決めるが、AWSIM の車の向きはこれと違っていた（止まった時点の向きから約 −155° と推定）。EKF が実際の向きに収束するまでの間に車が道路の右端へ寄り、マージンを 0 まで緩めても解けなくなって止まった。kashiwanoha の道幅は約 3.0〜3.1 m で、安全マージン 1.63 m では 378 個の waypoint のうち 272 個で上下が逆になるため、普段から毎周期マージンを緩めて解いており（4/5 で残る幅は約 0.44 m）、余裕がない。障害物なしのモードは、経路制約表がその場で広がる（上の既知の問題）ため、同じ状況でも経路に戻れる。RViz の 2D Pose Estimate で AWSIM と同じ位置・向きに合わせると、障害物回避をオンにしても走った。Python 版も同じ経過で止まるかは未確認（AWSIM で走り出せないことは確認済み）。
 
 ### C++ 版で直したもの（Python 版には残る）
 
