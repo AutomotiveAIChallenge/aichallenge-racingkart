@@ -192,39 +192,5 @@ TEST(ReferencePath, GetWaypointCountsNegativeIdFromEnd)
   EXPECT_EQ(&actual, &path->waypoints().back());
 }
 
-TEST(ReferencePath, SimplePathConstraintsSubtractSafetyMargin)
-{
-  // 2.1 m - 1.0 m on each side.
-  auto path = make_straight_path(make_band_map());
-  ASSERT_TRUE(path.has_value());
-  const int horizon = 3;
-  const double margin = 1.0;
-  const double expected_ub = 1.1;
-  const double expected_lb = -1.1;
-
-  path->update_simple_path_constraints(horizon, margin);
-
-  ASSERT_EQ(path->simple_path_constraints_rows(), straight_path_size - 1);
-  const PathBounds & first_row = path->simple_path_constraints(0);
-  ASSERT_EQ(first_row.ub.size(), static_cast<std::size_t>(horizon));
-  EXPECT_NEAR(first_row.ub[0], expected_ub, 1e-9);
-  EXPECT_NEAR(first_row.lb[0], expected_lb, 1e-9);
-}
-
-TEST(ReferencePath, SimplePathConstraintsAreZeroWhenMarginIsWiderThanPath)
-{
-  // 2.1 - 3.0 < -2.1 + 3.0 -> both 0.
-  auto path = make_straight_path(make_band_map());
-  ASSERT_TRUE(path.has_value());
-  const int horizon = 3;
-  const double margin_wider_than_path = 3.0;
-
-  path->update_simple_path_constraints(horizon, margin_wider_than_path);
-
-  const PathBounds & first_row = path->simple_path_constraints(0);
-  EXPECT_DOUBLE_EQ(first_row.ub[0], 0.0);
-  EXPECT_DOUBLE_EQ(first_row.lb[0], 0.0);
-}
-
 }  // namespace
 }  // namespace multi_purpose_mpc_ros

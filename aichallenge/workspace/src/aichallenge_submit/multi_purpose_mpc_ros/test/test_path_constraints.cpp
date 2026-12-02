@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 namespace multi_purpose_mpc_ros
 {
 namespace
@@ -11,6 +13,7 @@ using test::distance_to_band_wall;
 using test::make_band_map;
 using test::make_straight_path;
 using test::path_y;
+using test::straight_path_size;
 using test::waypoint_x;
 
 // Inputs shared by the tests: the bounds are computed for waypoint 4 (x = 5.0) of the straight
@@ -104,6 +107,41 @@ TEST(PathConstraints, BoundsWidenAgainAfterObstacleDisappears)
     f.path, f.map, target_wp_id, vehicle_pose, horizon, model_width, margin);
 
   EXPECT_NEAR(actual.bounds.lb[0], expected_lb, 1e-9);
+}
+
+TEST(PathConstraints, SimplePathConstraintsSubtractSafetyMargin)
+{
+  // 2.1 m - 1.0 m on each side.
+  auto path = make_straight_path(make_band_map());
+  ASSERT_TRUE(path.has_value());
+  const int horizon = 3;
+  const double margin = 1.0;
+  const double expected_ub = 1.1;
+  const double expected_lb = -1.1;
+
+  const std::vector<PathBounds> table = create_simple_path_constraints(*path, horizon, margin);
+
+  ASSERT_EQ(static_cast<int>(table.size()), straight_path_size - 1);
+  const PathBounds & first_row = table[0];
+  ASSERT_EQ(first_row.ub.size(), static_cast<std::size_t>(horizon));
+  EXPECT_NEAR(first_row.ub[0], expected_ub, 1e-9);
+  EXPECT_NEAR(first_row.lb[0], expected_lb, 1e-9);
+}
+
+TEST(PathConstraints, SimplePathConstraintsAreZeroWhenMarginIsWiderThanPath)
+{
+  // 2.1 - 3.0 < -2.1 + 3.0 -> both 0.
+  auto path = make_straight_path(make_band_map());
+  ASSERT_TRUE(path.has_value());
+  const int horizon = 3;
+  const double margin_wider_than_path = 3.0;
+
+  const std::vector<PathBounds> table =
+    create_simple_path_constraints(*path, horizon, margin_wider_than_path);
+
+  const PathBounds & first_row = table[0];
+  EXPECT_DOUBLE_EQ(first_row.ub[0], 0.0);
+  EXPECT_DOUBLE_EQ(first_row.lb[0], 0.0);
 }
 
 }  // namespace

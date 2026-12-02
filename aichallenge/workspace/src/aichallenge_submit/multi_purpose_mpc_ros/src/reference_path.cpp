@@ -4,7 +4,6 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
-#include <stdexcept>
 #include <utility>
 
 namespace multi_purpose_mpc_ros
@@ -238,38 +237,6 @@ const Waypoint & ReferencePath::get_waypoint(int wp_id) const
     wp_id += n;
   }
   return waypoints_.at(static_cast<std::size_t>(wp_id));
-}
-
-void ReferencePath::update_simple_path_constraints(const int horizon, const double safety_margin)
-{
-  simple_path_constraints_.assign(static_cast<std::size_t>(size() - 1), PathBounds{});
-  for (int wp_id = 0; wp_id < size() - 1; ++wp_id) {
-    PathBounds & row = simple_path_constraints_[static_cast<std::size_t>(wp_id)];
-    for (int n = 0; n < horizon; ++n) {
-      const Waypoint & wp = get_waypoint(wp_id + n);
-      double ub_sm = wp.ub - safety_margin;
-      double lb_sm = wp.lb + safety_margin;
-      if (ub_sm < lb_sm) {
-        ub_sm = 0.0;
-        lb_sm = 0.0;
-      }
-      row.ub.push_back(ub_sm);
-      row.lb.push_back(lb_sm);
-    }
-  }
-}
-
-PathBounds & ReferencePath::simple_path_constraints(const int row)
-{
-  return const_cast<PathBounds &>(std::as_const(*this).simple_path_constraints(row));
-}
-
-const PathBounds & ReferencePath::simple_path_constraints(const int row) const
-{
-  if (simple_path_constraints_.empty()) {
-    throw std::logic_error("simple path constraints are not computed");
-  }
-  return simple_path_constraints_.at(static_cast<std::size_t>(row));
 }
 
 }  // namespace multi_purpose_mpc_ros

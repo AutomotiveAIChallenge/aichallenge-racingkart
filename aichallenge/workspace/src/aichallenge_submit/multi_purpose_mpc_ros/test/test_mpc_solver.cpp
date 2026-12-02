@@ -51,7 +51,15 @@ MpcSolverParams make_params()
   return p;
 }
 
-// Straight path in the band map with the simple path constraints, and the vehicle at `pose`.
+// Solver with the simple path constraints of `path`.
+MpcSolver make_solver(const ReferencePath & path)
+{
+  MpcSolver solver(make_params());
+  solver.update_simple_path_constraints(path);
+  return solver;
+}
+
+// Straight path in the band map, and the vehicle at `pose`.
 struct Fixture
 {
   OccupancyGridMap map = make_band_map();
@@ -60,7 +68,6 @@ struct Fixture
 
   explicit Fixture(const Pose2d & pose)
   {
-    path.update_simple_path_constraints(horizon, safety_margin(vehicle_width));
     const PathPosition position = locate_on_path(path, pose);
     state.pose = pose;
     state.s = position.s;
@@ -72,7 +79,7 @@ TEST(MpcSolver, ProblemSizeIsDeterminedByHorizon)
   // Variables: 3 states x (N + 1) + 2 inputs x N = 18 + 10.
   // Constraints: dynamics 18 + bounds of all the variables 28 + steering rate (N - 1) 4.
   Fixture f(pose_on_path);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(f.path);
   const int expected_variables = 28;
   const int expected_constraints = 50;
 
@@ -87,7 +94,7 @@ TEST(MpcSolver, HorizonIsShortenedNearEndOfOpenPath)
   // Variables: 3 states x (3 + 1) + 2 inputs x 3 = 12 + 6.
   // Constraints: dynamics 12 + bounds of all the variables 18 + steering rate (3 - 1) 2.
   Fixture f(pose_near_end);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(f.path);
   const int expected_variables = n_states * (horizon_near_end + 1) + n_inputs * horizon_near_end;
   const int expected_constraints =
     n_states * (horizon_near_end + 1) + expected_variables + (horizon_near_end - 1);
@@ -110,15 +117,14 @@ TEST(MpcSolver, OpenPathNearEndUsesLastRowOfSimplePathConstraints)
       return std::abs(y - path_y) <= half_width;
     });
   ReferencePath path = *make_straight_path(map);
-  path.update_simple_path_constraints(horizon, safety_margin(vehicle_width));
   VehicleState state;
   const PathPosition position = locate_on_path(path, pose_near_end);
   state.pose = pose_near_end;
   state.s = position.s;
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(path);
   // The last row is wider than the narrow band at the start, so the rows can be told apart.
-  const int last_row = path.simple_path_constraints_rows() - 1;
-  const double expected_ub = path.simple_path_constraints(last_row).ub[0];
+  const int last_row = solver.simple_path_constraints_rows() - 1;
+  const double expected_ub = solver.simple_path_constraints(last_row).ub[0];
   const double width_at_start = path.get_waypoint(1).ub;
   ASSERT_GT(expected_ub, width_at_start);
   // Upper bounds: [dynamics 3 x (3 + 1), e_y_0, e_psi_0, t_0, e_y_1, ...].
@@ -136,8 +142,9 @@ TEST(MpcSolver, FullHorizonAfterShortHorizonIsSolved)
   // speed limits of the remaining steps.
   Fixture near_end(pose_near_end);
   Fixture on_path(pose_on_path);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(near_end.path);
   solver.solve(near_end.path, near_end.map, near_end.state);
+  solver.update_simple_path_constraints(on_path.path);
   const int expected_variables = 28;
 
   const MpcSolverResult actual = solver.solve(on_path.path, on_path.map, on_path.state);
@@ -151,7 +158,7 @@ TEST(MpcSolver, SolutionWithZeroCurvatureIsNotSolvedAgain)
   // Near the end of the open straight path the curvature of the solution is exactly zero. This is
   // a valid solution, so the problem is not solved again with a smaller safety margin.
   Fixture f(pose_near_end);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(f.path);
   const int expected_setup_count = 1;
 
   const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);
@@ -171,7 +178,7 @@ TEST(MpcSolver, SteeringChangeIsLimitedByRateFromPreviousSteering)
   // The vehicle steers right toward the path; the first change from 0 is limited to
   // max_steering_rate * ts = 0.21354484441732763 * 0.025.
   Fixture f(pose_left_of_path);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(f.path);
   const double expected_steering = -0.005338621110433191;
 
   const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);
@@ -185,7 +192,7 @@ TEST(MpcSolver, SpeedUpperBoundIsVMaxWithoutPreviousCurvature)
   // The previous solution is all zero on the first call, so sqrt(ay_max / 1e-12) >> v_max.
   // Upper bounds are [dynamics (18), states (18), v_0, kappa_0, v_1, ...].
   Fixture f(pose_on_path);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(f.path);
   const std::size_t index_of_v0_bound = 36;
   const double expected_bound = v_max;
 
@@ -199,7 +206,7 @@ TEST(MpcSolver, InfeasibleProblemUsesPreviousControl)
   // 5 m from the path is outside the bounds whatever the input: the first solve and the 5
   // relaxed ones are infeasible, and the previous control (all zero on the first call) is used.
   Fixture f(pose_outside_bounds);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(f.path);
   const int expected_setup_count = 6;
   const double expected_v = 0.0;
   const double expected_steering = 0.0;
@@ -218,15 +225,15 @@ TEST(MpcSolver, KnownIssue_RelaxingSafetyMarginModifiesSimplePathConstraintsTabl
   // margins 4/5, 3/5, ..., 0 of the full margin m, and each relaxation widens the row of the table
   // in place by m - (relaxed margin): m (1 + 2 + 3 + 4 + 5) / 5 = 3 m in total.
   Fixture f(pose_outside_bounds);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(f.path);
   const int used_row = start_wp_id + wp_id_offset + 1;
   const double full_margin = safety_margin(vehicle_width);
-  const double expected_ub = f.path.simple_path_constraints(used_row).ub[0] + 3 * full_margin;
+  const double expected_ub = solver.simple_path_constraints(used_row).ub[0] + 3 * full_margin;
 
   const MpcSolverResult result = solver.solve(f.path, f.map, f.state);
 
   ASSERT_EQ(result.setup_count, 6);
-  EXPECT_NEAR(f.path.simple_path_constraints(used_row).ub[0], expected_ub, 1e-12);
+  EXPECT_NEAR(solver.simple_path_constraints(used_row).ub[0], expected_ub, 1e-12);
 }
 
 TEST(MpcSolver, WpIdOffsetIsAppliedOncePerCycle)
@@ -234,7 +241,7 @@ TEST(MpcSolver, WpIdOffsetIsAppliedOncePerCycle)
   // The problem is built 6 times (the first solve and 5 relaxed ones), but the horizon starts
   // wp_id_offset waypoints ahead only once: 2 + 2.
   Fixture f(pose_outside_bounds);
-  MpcSolver solver(make_params());
+  MpcSolver solver = make_solver(f.path);
   const int expected_wp_id = start_wp_id + wp_id_offset;
 
   const MpcSolverResult actual = solver.solve(f.path, f.map, f.state);

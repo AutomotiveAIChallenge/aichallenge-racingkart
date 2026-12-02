@@ -33,13 +33,6 @@ struct Waypoint
   Point2d right_border_cell;
 };
 
-// Upper and lower bounds of e_y for each step of the horizon.
-struct PathBounds
-{
-  std::vector<double> ub;
-  std::vector<double> lb;
-};
-
 class ReferencePath
 {
 public:
@@ -60,18 +53,6 @@ public:
   const std::vector<double> & segment_lengths() const { return segment_lengths_; }
   const std::vector<double> & cumulative_lengths() const { return cumulative_lengths_; }
 
-  // Precomputes the bounds without obstacles for every (waypoint, horizon step).
-  void update_simple_path_constraints(int horizon, double safety_margin);
-  // Row of the precomputed table.
-  const PathBounds & simple_path_constraints(int row) const;
-  // The MPC modifies the row in place when it relaxes the safety margin (known issue, same as the
-  // numpy view in Python).
-  PathBounds & simple_path_constraints(int row);
-  int simple_path_constraints_rows() const
-  {
-    return static_cast<int>(simple_path_constraints_.size());
-  }
-
 private:
   ReferencePath(std::vector<Waypoint> waypoints, const ReferencePathParams & params);
 
@@ -79,7 +60,6 @@ private:
   ReferencePathParams params_;
   std::vector<double> segment_lengths_;
   std::vector<double> cumulative_lengths_;
-  std::vector<PathBounds> simple_path_constraints_;
 };
 
 }  // namespace multi_purpose_mpc_ros

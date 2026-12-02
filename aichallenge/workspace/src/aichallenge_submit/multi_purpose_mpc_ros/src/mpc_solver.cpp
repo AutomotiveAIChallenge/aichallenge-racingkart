@@ -29,9 +29,23 @@ MpcSolver::MpcSolver(const MpcSolverParams & params)
 {
 }
 
+void MpcSolver::update_simple_path_constraints(const ReferencePath & path)
+{
+  simple_path_constraints_ =
+    create_simple_path_constraints(path, params_.horizon, safety_margin(params_.vehicle_width));
+}
+
+const PathBounds & MpcSolver::simple_path_constraints(const int row) const
+{
+  if (simple_path_constraints_.empty()) {
+    throw std::logic_error("simple path constraints are not computed");
+  }
+  return simple_path_constraints_.at(static_cast<std::size_t>(row));
+}
+
 PathConstraintsResult MpcSolver::compute_path_bounds(
-  ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start, const int horizon,
-  const double margin) const
+  const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
+  const int horizon, const double margin)
 {
   if (params_.use_obstacle_avoidance) {
     return update_path_constraints(
@@ -40,13 +54,16 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
 
   // The row of the waypoint after the first one of the horizon. An open path stays at its last
   // row instead of going back to the start.
-  const int rows = path.simple_path_constraints_rows();
+  const int rows = simple_path_constraints_rows();
+  if (rows == 0) {
+    throw std::logic_error("simple path constraints are not computed");
+  }
   const int ref_wp_id =
     path.circular() ? positive_mod(start.wp_id + 1, rows) : std::min(start.wp_id + 1, rows - 1);
   // Known issue (same as Python): the row of the table is relaxed in place, so the relaxed bounds
   // stay in the table and add up while the same row is used. Kept for now because the driving
   // on kashiwanoha depends on it (see the known issues in docs/spec/mpc-controller.md).
-  PathBounds & table_row = path.simple_path_constraints(ref_wp_id);
+  PathBounds & table_row = simple_path_constraints_[static_cast<std::size_t>(ref_wp_id)];
   const double model_margin = safety_margin(params_.vehicle_width);
   if (model_margin != margin) {
     const double diff = margin - model_margin;
@@ -69,8 +86,8 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
 }
 
 QpBuildResult MpcSolver::build_problem(
-  ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start, const int horizon,
-  const double margin) const
+  const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
+  const int horizon, const double margin)
 {
   const int nx_n = n_states * (horizon + 1);
   const int nu_n = n_inputs * horizon;
@@ -211,7 +228,7 @@ QpBuildResult MpcSolver::build_problem(
 }
 
 MpcSolverResult MpcSolver::solve(
-  ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state)
+  const ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state)
 {
   MpcSolverResult result;
 

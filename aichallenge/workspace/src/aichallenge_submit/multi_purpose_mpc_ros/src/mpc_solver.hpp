@@ -86,10 +86,21 @@ class MpcSolver
 public:
   explicit MpcSolver(const MpcSolverParams & params);
 
-  // Computes the control for the current vehicle state. Updates the simple bounds table of the
-  // path when the safety margin is relaxed, as the Python implementation does.
+  // Precomputes the table of the bounds without obstacles for the path. Call it whenever the
+  // reference path is built, before solve() (not used with obstacle avoidance).
+  void update_simple_path_constraints(const ReferencePath & path);
+  // Row of the table of the bounds without obstacles.
+  const PathBounds & simple_path_constraints(int row) const;
+  int simple_path_constraints_rows() const
+  {
+    return static_cast<int>(simple_path_constraints_.size());
+  }
+
+  // Computes the control for the current vehicle state. Relaxes the row of the simple bounds
+  // table in place when the safety margin is relaxed (known issue, as the Python implementation
+  // does).
   MpcSolverResult solve(
-    ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state);
+    const ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state);
 
   const MpcSolverParams & params() const { return params_; }
   // Parameters that can be changed at run time (v_max, ay_max, wp_id_offset, q, r, qn).
@@ -97,11 +108,11 @@ public:
 
 private:
   QpBuildResult build_problem(
-    ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start, int horizon,
-    double safety_margin) const;
+    const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
+    int horizon, double safety_margin);
   PathConstraintsResult compute_path_bounds(
-    ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start, int horizon,
-    double safety_margin) const;
+    const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
+    int horizon, double safety_margin);
   // Updates the latest solution and returns its first command.
   AppliedSolution apply_solution(
     const ReferencePath & path, const HorizonStart & start, int horizon,
@@ -110,6 +121,7 @@ private:
   SolverCommand apply_previous_control();
 
   MpcSolverParams params_;
+  std::vector<PathBounds> simple_path_constraints_;
   std::vector<double> current_control_;  // [v_0, delta_0, v_1, delta_1, ...]
   double previous_steering_{0.0};
   int infeasibility_counter_{0};

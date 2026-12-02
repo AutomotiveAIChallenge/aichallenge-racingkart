@@ -167,7 +167,7 @@ MpcController::MpcController(
   last_t_(stamp)
 {
   if (!config_.use_obstacle_avoidance) {
-    path_.update_simple_path_constraints(config_.horizon, safety_margin(config_.vehicle_width));
+    solver_.update_simple_path_constraints(path_);
   }
 }
 
@@ -244,10 +244,10 @@ PathRebuildResult MpcController::rebuild_reference_path(
                LogMessageKind::PathRebuildFailed,
                "failed to rebuild the reference path from the trajectory"}};
   }
-  if (!config_.use_obstacle_avoidance) {
-    path->update_simple_path_constraints(config_.horizon, safety_margin(config_.vehicle_width));
-  }
   path_ = std::move(*path);
+  if (!config_.use_obstacle_avoidance) {
+    solver_.update_simple_path_constraints(path_);
+  }
   frame_id_ = trajectory.header.frame_id;
   set_vehicle_pose(state_.pose);
   return {true, std::nullopt};
