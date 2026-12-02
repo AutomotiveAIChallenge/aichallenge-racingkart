@@ -1,0 +1,347 @@
+#include "mpc_solver.hpp"
+
+#include "path_constraints.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace multi_purpose_mpc_ros
+{
+namespace
+{
+constexpr double inf = std::numeric_limits<double>::infinity();
+constexpr int n_relaxation_steps = 5;
+
+// np.clip for a scalar (NaN propagates like numpy.minimum / numpy.maximum).
+double numpy_clip(const double v, const double lo, const double hi)
+{
+  if (std::isnan(v) || std::isnan(lo) || std::isnan(hi)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return std::min(std::max(v, lo), hi);
+}
+
+// Python's built-in min(a, b): returns a unless b < a.
+double python_min(const double a, const double b)
+{
+  return (b < a) ? b : a;
+}
+
+// np.all() over the curvature inputs: all of them are non-zero.
+bool all_curvatures_nonzero(const QpSolution & solution, const int horizon)
+{
+  if (!solution.has_solution) {
+    return false;
+  }
+  const std::size_t offset = solution.x.size() - static_cast<std::size_t>(horizon * n_inputs);
+  for (int n = 0; n < horizon; ++n) {
+    if (solution.x[offset + static_cast<std::size_t>(n * n_inputs + 1)] == 0.0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string to_python_float_string(const double v)
+{
+  std::ostringstream ss;
+  ss.precision(17);
+  ss << v;
+  return ss.str();
+}
+}  // namespace
+
+MpcSolver::MpcSolver(const MpcSolverParams & params)
+: params_(params), current_control_(static_cast<std::size_t>(n_inputs * params.horizon), 0.0)
+{
+}
+
+PathBounds MpcSolver::compute_path_bounds(
+  ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state, const int horizon,
+  const double margin, MpcSolverResult & result) const
+{
+  if (params_.use_obstacle_avoidance) {
+    PathConstraintsResult constraints = update_path_constraints(
+      path, map, state.wp_id + 1, state.pose, horizon, params_.vehicle_width, margin);
+    result.log_messages.insert(
+      result.log_messages.end(), constraints.log_messages.begin(), constraints.log_messages.end());
+    return constraints.bounds;
+  }
+
+  const int rows = path.simple_path_constraints_rows();
+  const int ref_wp_id = static_cast<int>(python_mod(state.wp_id + 1, rows));
+  // The row is modified in place when the safety margin is relaxed (a numpy view in Python).
+  PathBounds & row = path.simple_path_constraints(ref_wp_id);
+  const double model_margin = safety_margin(params_.vehicle_width);
+  if (model_margin != margin) {
+    const double diff = margin - model_margin;
+    for (std::size_t i = 0; i < row.ub.size(); ++i) {
+      row.ub[i] -= diff;
+      row.lb[i] += diff;
+    }
+    for (std::size_t i = 0; i < row.ub.size(); ++i) {
+      if (row.ub[i] < row.lb[i]) {
+        row.ub[i] = 0.0;
+        row.lb[i] = 0.0;
+      }
+    }
+  }
+  return row;
+}
+
+QpProblem MpcSolver::build_problem(
+  ReferencePath & path, const OccupancyGridMap & map, VehicleState & state, const int horizon,
+  const double margin, MpcSolverResult & result) const
+{
+  const int nx_n = n_states * (horizon + 1);
+  const int nu_n = n_inputs * horizon;
+  const int n_vars = nx_n + nu_n;
+  const int n_rate = horizon - 1;
+
+  // Curvature predicted by the previous solution, shifted by one step.
+  std::vector<double> kappa_pred;
+  for (std::size_t i = 3; i < current_control_.size(); i += 2) {
+    kappa_pred.push_back(std::tan(current_control_[i]) / params_.wheel_base);
+  }
+  kappa_pred.push_back(std::tan(current_control_.back()) / params_.wheel_base);
+  if (static_cast<int>(kappa_pred.size()) < horizon) {
+    throw std::runtime_error("the horizon is longer than the previous solution");
+  }
+
+  // Consider the control delay. Accumulates on every call, as in Python.
+  state.wp_id += params_.wp_id_offset;
+
+  std::vector<MatrixEntry> a_entries;
+  std::vector<double> uq(static_cast<std::size_t>(n_states * horizon), 0.0);
+  std::vector<double> ur(static_cast<std::size_t>(nu_n), 0.0);
+  std::vector<double> umax_dyn(static_cast<std::size_t>(nu_n));
+  for (int n = 0; n < horizon; ++n) {
+    umax_dyn[static_cast<std::size_t>(n_inputs * n)] = params_.v_max;
+    umax_dyn[static_cast<std::size_t>(n_inputs * n + 1)] = params_.kappa_max;
+  }
+
+  for (int n = 0; n < horizon; ++n) {
+    const Waypoint & current = path.get_waypoint(state.wp_id + n);
+    const Waypoint & next = path.get_waypoint(state.wp_id + n + 1);
+    const double dx = next.x - current.x;
+    const double dy = next.y - current.y;
+    const double delta_s = std::pow(dx * dx + dy * dy, 0.5);
+    const double kappa_ref = current.kappa;
+    const double v_ref = numpy_clip(current.v_ref, 0.0, params_.v_max);
+
+    const LinearizedModel lin = linearize(v_ref, kappa_ref, delta_s);
+    for (int r = 0; r < n_states; ++r) {
+      for (int c = 0; c < n_states; ++c) {
+        a_entries.push_back({(n + 1) * n_states + r, n * n_states + c, lin.a[r][c]});
+      }
+      for (int c = 0; c < n_inputs; ++c) {
+        a_entries.push_back({(n + 1) * n_states + r, nx_n + n * n_inputs + c, lin.b[r][c]});
+      }
+      uq[static_cast<std::size_t>(n * n_states + r)] =
+        (lin.b[r][0] * v_ref + lin.b[r][1] * kappa_ref) - lin.f[r];
+    }
+    ur[static_cast<std::size_t>(n * n_inputs)] = v_ref;
+    ur[static_cast<std::size_t>(n * n_inputs + 1)] = kappa_ref;
+
+    // Speed limit from the predicted curvature.
+    double kappa_abs = std::abs(kappa_pred[static_cast<std::size_t>(n)]);
+    if (params_.use_max_kappa_pred) {
+      for (std::size_t i = static_cast<std::size_t>(n); i < kappa_pred.size(); ++i) {
+        const double k = std::abs(kappa_pred[i]);
+        if (std::isnan(k) || std::isnan(kappa_abs)) {
+          kappa_abs = std::numeric_limits<double>::quiet_NaN();
+        } else if (k > kappa_abs) {
+          kappa_abs = k;
+        }
+      }
+    }
+    const double vmax_dyn = std::sqrt(params_.ay_max / (std::abs(kappa_abs) + 1e-12));
+    double & umax_v = umax_dyn[static_cast<std::size_t>(n_inputs * n)];
+    umax_v = python_min(vmax_dyn, umax_v);
+  }
+
+  const PathBounds bounds = compute_path_bounds(path, map, state, horizon, margin, result);
+  if (static_cast<int>(bounds.ub.size()) != horizon) {
+    throw std::runtime_error("the path constraints do not match the horizon");
+  }
+
+  // State bounds and references.
+  std::vector<double> xmin_dyn(static_cast<std::size_t>(nx_n), -inf);
+  std::vector<double> xmax_dyn(static_cast<std::size_t>(nx_n), inf);
+  std::vector<double> xr(static_cast<std::size_t>(nx_n), 0.0);
+  xmin_dyn[0] = state.spatial_state.e_y;
+  xmax_dyn[0] = state.spatial_state.e_y;
+  for (int n = 0; n < horizon; ++n) {
+    const std::size_t i = static_cast<std::size_t>(n_states * (n + 1));
+    xmin_dyn[i] = bounds.lb[static_cast<std::size_t>(n)];
+    xmax_dyn[i] = bounds.ub[static_cast<std::size_t>(n)];
+    xr[i] = (bounds.lb[static_cast<std::size_t>(n)] + bounds.ub[static_cast<std::size_t>(n)]) / 2;
+  }
+
+  // Constraint matrix: [dynamics; identity; steering rate].
+  for (int i = 0; i < nx_n; ++i) {
+    a_entries.push_back({i, i, -1.0});
+  }
+  for (int i = 0; i < n_vars; ++i) {
+    a_entries.push_back({nx_n + i, i, 1.0});
+  }
+  for (int i = 0; i < n_rate; ++i) {
+    a_entries.push_back({nx_n + n_vars + i, nx_n + n_inputs * i + 1, -1.0});
+    a_entries.push_back({nx_n + n_vars + i, nx_n + n_inputs * (i + 1) + 1, 1.0});
+  }
+
+  QpProblem problem;
+  problem.a = make_csc_matrix(nx_n + n_vars + n_rate, n_vars, std::move(a_entries));
+
+  // Bounds: [-x0, uq] for the dynamics, state / input bounds and the steering rate.
+  const double max_delta_change = params_.max_steering_rate * params_.ts;
+  const std::vector<double> x0{
+    state.spatial_state.e_y, state.spatial_state.e_psi, state.spatial_state.t};
+  for (const double v : x0) {
+    problem.l.push_back(-v);
+  }
+  problem.l.insert(problem.l.end(), uq.begin(), uq.end());
+  problem.u = problem.l;
+  problem.l.insert(problem.l.end(), xmin_dyn.begin(), xmin_dyn.end());
+  problem.u.insert(problem.u.end(), xmax_dyn.begin(), xmax_dyn.end());
+  for (int n = 0; n < horizon; ++n) {
+    problem.l.push_back(0.0);
+    problem.l.push_back(-params_.kappa_max);
+  }
+  problem.u.insert(problem.u.end(), umax_dyn.begin(), umax_dyn.end());
+  for (int i = 0; i < n_rate; ++i) {
+    problem.l.push_back(-max_delta_change);
+    problem.u.push_back(max_delta_change);
+  }
+
+  // Cost: diag(Q, ..., Q, QN, R, ..., R).
+  std::vector<MatrixEntry> p_entries;
+  for (int n = 0; n < horizon; ++n) {
+    for (int r = 0; r < n_states; ++r) {
+      p_entries.push_back({n * n_states + r, n * n_states + r, params_.q[r]});
+      problem.q.push_back(-params_.q[r] * xr[static_cast<std::size_t>(n * n_states + r)]);
+    }
+  }
+  for (int r = 0; r < n_states; ++r) {
+    const int i = horizon * n_states + r;
+    p_entries.push_back({i, i, params_.qn[r]});
+    problem.q.push_back(-(params_.qn[r] * xr[static_cast<std::size_t>(i)]));
+  }
+  for (int n = 0; n < horizon; ++n) {
+    for (int r = 0; r < n_inputs; ++r) {
+      const int i = nx_n + n * n_inputs + r;
+      p_entries.push_back({i, i, params_.r[r]});
+      problem.q.push_back(-params_.r[r] * ur[static_cast<std::size_t>(n * n_inputs + r)]);
+    }
+  }
+  problem.p = make_csc_matrix(n_vars, n_vars, std::move(p_entries));
+  return problem;
+}
+
+MpcSolverResult MpcSolver::solve(
+  ReferencePath & path, const OccupancyGridMap & map, VehicleState & state)
+{
+  MpcSolverResult result;
+
+  state.wp_id = find_current_waypoint(path, state.s);
+  const int horizon =
+    path.circular() ? params_.horizon : std::min(params_.horizon, path.size() - state.wp_id);
+  state.spatial_state = to_spatial_state(path.get_waypoint(state.wp_id), state.pose);
+
+  const double margin = safety_margin(params_.vehicle_width);
+  result.problem = build_problem(path, map, state, horizon, margin, result);
+  result.solution = solve_qp(result.problem);
+  result.setup_count = 1;
+
+  if (!all_curvatures_nonzero(result.solution, horizon)) {
+    // A zero curvature is treated as a failure: relax the safety margin step by step.
+    for (int i = 1; i <= n_relaxation_steps; ++i) {
+      const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
+      result.problem = build_problem(path, map, state, horizon, relaxed, result);
+      result.solution = solve_qp(result.problem);
+      ++result.setup_count;
+      if (infeasibility_counter_ == 0 && all_curvatures_nonzero(result.solution, horizon)) {
+        if (last_solved_wp_id_ != state.wp_id) {
+          result.log_messages.push_back(
+            {LogMessageKind::SafetyMarginRelaxed,
+             "Relaxed safety margin by " + to_python_float_string(relaxed) + " (" +
+               std::to_string(n_relaxation_steps - i) + "/5) to solve the problem"});
+        }
+        break;
+      }
+    }
+  }
+
+  if (result.solution.has_solution) {
+    apply_solution(path, state, horizon, result.solution, result);
+  } else {
+    apply_previous_control(result);
+  }
+
+  if (infeasibility_counter_ > horizon - 1 && infeasibility_counter_ % 100 == 0) {
+    result.log_messages.push_back({LogMessageKind::NoControlSignal, "No control signal computed!"});
+  }
+  result.prediction = current_prediction_;
+  return result;
+}
+
+void MpcSolver::apply_solution(
+  const ReferencePath & path, const VehicleState & state, const int horizon,
+  const QpSolution & solution, MpcSolverResult & result)
+{
+  const std::size_t offset = solution.x.size() - static_cast<std::size_t>(horizon * n_inputs);
+  std::vector<double> control(
+    solution.x.begin() + static_cast<std::ptrdiff_t>(offset), solution.x.end());
+  for (std::size_t i = 1; i < control.size(); i += 2) {
+    control[i] = std::atan(control[i] * params_.wheel_base);
+  }
+
+  const double max_delta_change = params_.max_steering_rate * params_.ts;
+  result.v = control[0];
+  result.steering = numpy_clip(
+    control[1], previous_steering_ - max_delta_change, previous_steering_ + max_delta_change);
+  previous_steering_ = result.steering;
+  current_control_ = std::move(control);
+
+  std::vector<Point2d> prediction;
+  for (int n = 2; n < horizon; ++n) {
+    const Pose2d p = to_pose(
+      path.get_waypoint(state.wp_id + n), solution.x[static_cast<std::size_t>(n * n_states)],
+      solution.x[static_cast<std::size_t>(n * n_states + 1)]);
+    prediction.push_back(Point2d{p.x, p.y});
+  }
+  current_prediction_ = std::move(prediction);
+
+  if (infeasibility_counter_ > horizon - 1) {
+    result.log_messages.push_back(
+      {LogMessageKind::SolvedAfterInfeasible, "Problem solved after " +
+                                                std::to_string(infeasibility_counter_) +
+                                                " infeasible iterations"});
+  }
+  infeasibility_counter_ = 0;
+  last_solved_wp_id_ = state.wp_id;
+  result.solved = true;
+}
+
+void MpcSolver::apply_previous_control(MpcSolverResult & result)
+{
+  // Use the input of the next step of the latest solution.
+  const std::size_t id = static_cast<std::size_t>(n_inputs * (infeasibility_counter_ + 1));
+  if (id + 2 < current_control_.size()) {
+    result.v = current_control_[id];
+    result.steering = current_control_[id + 1];
+  } else {
+    result.v = 0.0;
+    result.steering = 0.0;
+  }
+  ++infeasibility_counter_;
+  result.solved = false;
+}
+
+}  // namespace multi_purpose_mpc_ros
