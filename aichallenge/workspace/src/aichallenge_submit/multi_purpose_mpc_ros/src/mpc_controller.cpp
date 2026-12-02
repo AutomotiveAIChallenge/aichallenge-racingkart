@@ -218,8 +218,9 @@ ControlResult MpcController::run(
   result.command =
     create_command(stamp, speed, steering * config_.steering_tire_angle_gain_var, acc);
 
-  const int marker_period = static_cast<int>(config_.control_rate / 4);
-  if (result.solver.prediction && marker_period > 0 && loop_ % marker_period == 0) {
+  // About every 0.25 s, and every cycle when the control rate is below 4 Hz.
+  const int marker_period = std::max(1, static_cast<int>(config_.control_rate / 4));
+  if (result.solver.prediction && loop_ % marker_period == 0) {
     result.prediction_marker = create_prediction_marker(*result.solver.prediction, frame_id_);
   }
   const std::vector<LogMessage> & solver_logs = result.solver.log_messages;

@@ -173,6 +173,21 @@ TEST(MpcController, PredictionMarkerIsCreatedEveryTenCycles)
   }
 }
 
+TEST(MpcController, PredictionMarkerIsCreatedEveryCycleBelowFourHertz)
+{
+  // floor(2 Hz / 4) = 0 cycles is raised to 1.
+  MpcControllerConfig config = make_default_config();
+  config.control_rate = 2.0;
+  Driver driver(config, cruise_velocity);
+  const int cycles = 3;
+
+  for (int cycle = 1; cycle <= cycles; ++cycle) {
+    const ControlResult actual = driver.run(cruise_velocity);
+
+    EXPECT_TRUE(actual.prediction_marker.has_value()) << "cycle " << cycle;
+  }
+}
+
 TEST(MpcController, MarkersUseFrameOfTrajectory)
 {
   // The prediction marker is created at the 10th cycle.
