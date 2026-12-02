@@ -27,8 +27,8 @@ constexpr double qn_e_y = 1000000.0;
 constexpr double bound_ub = 1.0;
 constexpr double bound_lb = -0.5;
 
-// Layout of l and u: [-x0, uq] (3 (N + 1)), state bounds (3 (N + 1)), input bounds (2 N) and the
-// steering rate (N - 1).
+// First rows of the blocks of l and u (layout in mpc_qp.hpp): dynamics 3 (N + 1), state bounds
+// 3 (N + 1), input bounds 2 N and steering rate N - 1.
 constexpr std::size_t state_bounds_begin = n_states * (horizon + 1);
 constexpr std::size_t input_bounds_begin = 2 * n_states * (horizon + 1);
 constexpr std::size_t rate_bounds_begin = input_bounds_begin + n_inputs * horizon;

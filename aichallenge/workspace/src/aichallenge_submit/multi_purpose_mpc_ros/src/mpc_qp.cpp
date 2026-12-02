@@ -115,7 +115,8 @@ StateBounds state_bounds(const QpInputs & inputs)
   return states;
 }
 
-// Constraint matrix [dynamics; identity; steering rate] from the entries of the dynamics.
+// Constraint matrix A from the entries of the dynamics; the rows follow the layout in mpc_qp.hpp
+// (dynamics, identity for the state and input bounds, steering rate).
 CscMatrix constraint_matrix(std::vector<MatrixEntry> a_entries, const int horizon)
 {
   const int nx_n = n_states * (horizon + 1);
@@ -141,7 +142,8 @@ struct ConstraintBounds
   std::vector<double> u;
 };
 
-// [-x0, uq] for the dynamics (equalities), state / input bounds and the steering rate.
+// l and u in the order of the rows of A (layout in mpc_qp.hpp): [-x0, uq] for the dynamics
+// (equalities), the state and input bounds and the steering rate.
 ConstraintBounds constraint_bounds(
   const QpParams & params, const QpInputs & inputs, const std::vector<double> & uq,
   const StateBounds & states)

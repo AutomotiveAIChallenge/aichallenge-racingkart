@@ -42,6 +42,14 @@ struct QpInputs
   PathBounds path_bounds;
 };
 
+// Layout of the QP, with N = inputs.horizon:
+//   min 1/2 z'Pz + q'z  s.t.  l <= Az <= u
+//   z = [x_0, ..., x_N, u_0, ..., u_{N-1}],  x_n = [e_y, e_psi, t],  u_n = [v, kappa]
+// The rows of A, l and u are, in this order:
+//   dynamics         3 (N + 1)  -x_0 = -x0 and x_{n+1} = A_n x_n + B_n u_n - uq_n (l = u)
+//   state bounds     3 (N + 1)  e_y_0 = initial e_y, path bounds for e_y_1 ... e_y_N
+//   input bounds     2 N        0 <= v_n <= speed limit, -kappa_max <= kappa_n <= kappa_max
+//   steering rate    N - 1      |kappa_{n+1} - kappa_n| <= max_steering_rate * ts
 // Builds the QP of the spatial LTV MPC from the arguments only. Throws std::logic_error when the
 // path bounds do not have inputs.horizon steps or kappa_pred has fewer values.
 QpProblem build_qp(const ReferencePath & path, const QpParams & params, const QpInputs & inputs);
