@@ -19,7 +19,8 @@ namespace multi_purpose_mpc_ros
 namespace
 {
 constexpr char package_name[] = "multi_purpose_mpc_ros";
-// Messages that can be printed every cycle are throttled per kind (autoware-ros-nodes.md).
+// Messages that can be printed every cycle are throttled per kind, about every 5 s as in
+// https://docs.autoware.org/main/contributing/coding-guidelines/ros-nodes/console-logging/
 constexpr int log_throttle_ms = 5000;
 // Only the latest samples matter to the V2X tracker (two samples per vehicle).
 constexpr std::size_t max_pending_v2x = 2;
