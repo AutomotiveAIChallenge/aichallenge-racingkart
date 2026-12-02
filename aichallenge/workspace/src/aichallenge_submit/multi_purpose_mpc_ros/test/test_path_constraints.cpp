@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <optional>
 #include <vector>
 
 namespace multi_purpose_mpc_ros
@@ -10,8 +12,13 @@ namespace multi_purpose_mpc_ros
 namespace
 {
 using test::distance_to_band_wall;
+using test::large_map_cells;
 using test::make_band_map;
+using test::make_map;
 using test::make_straight_path;
+using test::make_straight_path_params;
+using test::path_end_x;
+using test::path_start_x;
 using test::path_y;
 using test::straight_path_size;
 using test::waypoint_x;
@@ -30,6 +37,47 @@ constexpr double bound_without_obstacle = distance_to_band_wall - margin;  // 1.
 const Obstacle obstacle_below_path{waypoint_x(target_wp_id), 9.5, 0.5};
 // Obstacle of radius 2.5 m that covers the whole band at x = 5.0.
 const Obstacle obstacle_blocking_band{waypoint_x(target_wp_id), path_y, 2.5};
+
+// Smoothing of the border cells. It needs a path that is not parallel to the axes: on the
+// straight path above, the line from a waypoint to its border cell is vertical, and
+// calculate_intersection() gives up on vertical lines. The tilted path goes up by 1 m per 10 m.
+constexpr double tilt = 0.1;
+const double tilt_norm = std::sqrt(1.0 + tilt * tilt);
+
+// Signed distance from the tilted path (positive on the left) and distance along it.
+double distance_from_tilted_path(const double x, const double y)
+{
+  return ((y - path_y) - tilt * (x - path_start_x)) / tilt_norm;
+}
+double distance_along_tilted_path(const double x, const double y)
+{
+  return ((x - path_start_x) + tilt * (y - path_y)) / tilt_norm;
+}
+
+// Band of 2.0 m on each side of the tilted path. With notch_along, the right wall has a notch of
+// 0.5 m in depth and 0.5 m in length around that distance along the path.
+OccupancyGridMap make_tilted_band_map(const std::optional<double> notch_along = std::nullopt)
+{
+  return make_map(large_map_cells, large_map_cells, [notch_along](double x, double y) {
+    const double d = distance_from_tilted_path(x, y);
+    const bool in_notch = notch_along &&
+                          std::abs(distance_along_tilted_path(x, y) - *notch_along) < 0.25 &&
+                          d >= -2.55 && d < 0.0;
+    return std::abs(d) <= 2.05 || in_notch;
+  });
+}
+
+std::optional<ReferencePath> make_tilted_path(const OccupancyGridMap & map)
+{
+  const double end_y = path_y + tilt * (path_end_x - path_start_x);
+  return ReferencePath::create(
+    map, {path_start_x, path_end_x}, {path_y, end_y}, {1.0, 1.0}, make_straight_path_params());
+}
+
+// The border cells of a step are smoothed with its neighbors when 3 steps on each side are in the
+// horizon: a horizon of 7 starting 3 waypoints before smooths the step of the waypoint.
+constexpr int smoothing_horizon = 7;
+constexpr int smoothed_step = 3;
 
 struct Fixture
 {
@@ -107,6 +155,51 @@ TEST(PathConstraints, BoundsWidenAgainAfterObstacleDisappears)
     f.path, f.map, target_wp_id, vehicle_pose, horizon, model_width, margin);
 
   EXPECT_NEAR(actual.bounds.lb[0], expected_lb, 1e-9);
+}
+
+TEST(PathConstraints, NotchInWallIsSmoothedToBoundOfNeighbors)
+{
+  // Alone, the waypoint at the notch has a lower bound about 0.5 m further out than its
+  // neighbors. In a horizon with 3 steps on each side, its border cell is moved onto the line
+  // between the border cells of its neighbors, which is on the safer side and free.
+  const ReferencePath plain_path = *make_tilted_path(make_tilted_band_map());
+  const Waypoint & wp = plain_path.get_waypoint(target_wp_id);
+  const OccupancyGridMap map = make_tilted_band_map(distance_along_tilted_path(wp.x, wp.y));
+  const ReferencePath path = *make_tilted_path(map);
+  const int start_wp_id = target_wp_id - smoothed_step;
+
+  const PathConstraintsResult alone =
+    update_path_constraints(path, map, target_wp_id, vehicle_pose, 1, model_width, margin);
+  const PathConstraintsResult actual = update_path_constraints(
+    path, map, start_wp_id, vehicle_pose, smoothing_horizon, model_width, margin);
+
+  ASSERT_EQ(actual.bounds.lb.size(), static_cast<std::size_t>(smoothing_horizon));
+  const double neighbor_lb = actual.bounds.lb[smoothed_step - 1];
+  EXPECT_LT(alone.bounds.lb[0], neighbor_lb - 0.4);
+  EXPECT_NEAR(actual.bounds.lb[smoothed_step], neighbor_lb, 1e-6);
+}
+
+TEST(PathConstraints, SmoothingDoesNotWidenBoundsAroundObstacle)
+{
+  // An obstacle 0.5 m to the right of the waypoint raises its lower bound to 0.5 m. Smoothing
+  // would move it onto the line between its neighbors, which is wider, so it is kept.
+  const OccupancyGridMap static_map = make_tilted_band_map();
+  const ReferencePath path = *make_tilted_path(static_map);
+  const Waypoint & wp = path.get_waypoint(target_wp_id);
+  const Point2d right_normal{tilt / tilt_norm, -1.0 / tilt_norm};
+  OccupancyGridMap map = static_map;
+  map.add_obstacles({Obstacle{wp.x + 0.5 * right_normal.x, wp.y + 0.5 * right_normal.y, 0.5}});
+  const int start_wp_id = target_wp_id - smoothed_step;
+  const double expected_lb = 0.0 + margin;
+
+  const PathConstraintsResult alone =
+    update_path_constraints(path, map, target_wp_id, vehicle_pose, 1, model_width, margin);
+  const PathConstraintsResult actual = update_path_constraints(
+    path, map, start_wp_id, vehicle_pose, smoothing_horizon, model_width, margin);
+
+  EXPECT_NEAR(alone.bounds.lb[0], expected_lb, 1e-9);
+  ASSERT_EQ(actual.bounds.lb.size(), static_cast<std::size_t>(smoothing_horizon));
+  EXPECT_NEAR(actual.bounds.lb[smoothed_step], expected_lb, 1e-9);
 }
 
 TEST(PathConstraints, SimplePathConstraintsSubtractSafetyMargin)
