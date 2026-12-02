@@ -37,7 +37,7 @@ struct QpInputs
   // Vehicle state relative to the current waypoint.
   SpatialState initial_state;
   // Curvature predicted by the previous solution, shifted by one step (at least horizon values).
-  std::vector<double> predicted_kappa;
+  std::vector<double> kappa_pred;
   // Bounds of e_y for the horizon steps.
   PathBounds path_bounds;
 };

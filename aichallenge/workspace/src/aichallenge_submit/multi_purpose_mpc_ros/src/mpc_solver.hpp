@@ -103,7 +103,7 @@ public:
 
 private:
   // Curvature predicted by the previous solution, shifted by one step (at least horizon values).
-  std::vector<double> predicted_curvature(int horizon) const;
+  std::vector<double> predict_kappa(int horizon) const;
   PathConstraintsResult compute_path_bounds(
     const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
     int horizon, double safety_margin);

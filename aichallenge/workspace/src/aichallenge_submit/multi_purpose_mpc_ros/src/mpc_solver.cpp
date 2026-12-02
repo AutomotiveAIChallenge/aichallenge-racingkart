@@ -84,7 +84,7 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
   return {std::move(row), {}};
 }
 
-std::vector<double> MpcSolver::predicted_curvature(const int horizon) const
+std::vector<double> MpcSolver::predict_kappa(const int horizon) const
 {
   // The last one is repeated when the previous horizon was shorter (near the end of an open path).
   const int previous_steps = static_cast<int>(current_control_.size()) / n_inputs;
@@ -144,7 +144,7 @@ SolveAttempts MpcSolver::solve_with_relaxation(
   const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
   const int horizon)
 {
-  const std::vector<double> kappa_pred = predicted_curvature(horizon);
+  const std::vector<double> kappa_pred = predict_kappa(horizon);
   const double margin = safety_margin(params_.vehicle_width);
   SolveAttempts attempts;
   // Text of the first OSQP failure in this cycle, reported once.

@@ -51,7 +51,7 @@ QpInputs make_inputs()
   QpInputs inputs;
   inputs.horizon = horizon;
   inputs.start_wp_id = 2;
-  inputs.predicted_kappa.assign(horizon, 0.0);
+  inputs.kappa_pred.assign(horizon, 0.0);
   inputs.path_bounds.ub.assign(horizon, bound_ub);
   inputs.path_bounds.lb.assign(horizon, bound_lb);
   return inputs;
@@ -82,7 +82,7 @@ TEST_F(BuildQpTest, SpeedUpperBoundIsLoweredByPredictedCurvature)
 {
   // sqrt(ay_max / |kappa|) = sqrt(6.5 / 0.1) = 8.06 m/s < v_max for the step of the curvature.
   QpInputs inputs = make_inputs();
-  inputs.predicted_kappa[1] = -0.1;
+  inputs.kappa_pred[1] = -0.1;
   const double expected_v1_bound = std::sqrt(ay_max / 0.1);
 
   const QpProblem actual = build_qp(path_, make_params(), inputs);
@@ -98,7 +98,7 @@ TEST_F(BuildQpTest, MaxKappaPredUsesLargestCurvatureOfLaterSteps)
   QpParams params = make_params();
   params.use_max_kappa_pred = true;
   QpInputs inputs = make_inputs();
-  inputs.predicted_kappa[3] = 0.2;
+  inputs.kappa_pred[3] = 0.2;
   const double expected_bound = std::sqrt(ay_max / 0.2);
 
   const QpProblem actual = build_qp(path_, params, inputs);

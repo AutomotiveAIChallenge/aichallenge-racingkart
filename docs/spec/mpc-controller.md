@@ -236,7 +236,7 @@ horizon は wp_id_offset だけ先の waypoint から始める（1 周期に 1 �
 周回しない経路の終端では、残りの waypoint の数まで horizon を縮める
   │
   ▼
-前回の解から各ステップの曲率を予測する（predicted_curvature、1 周期に 1 回）
+前回の解から各ステップの曲率を予測する（predict_kappa、1 周期に 1 回）
   │
   ▼
 compute_path_bounds(安全マージン)

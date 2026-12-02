@@ -61,7 +61,7 @@ Dynamics linearize_along_path(
 // limit for the predicted curvature, and kappa_max.
 std::vector<double> input_upper_bounds(const QpParams & params, const QpInputs & inputs)
 {
-  const std::vector<double> & kappa_pred = inputs.predicted_kappa;
+  const std::vector<double> & kappa_pred = inputs.kappa_pred;
   std::vector<double> umax_dyn(static_cast<std::size_t>(n_inputs * inputs.horizon));
   for (int n = 0; n < inputs.horizon; ++n) {
     double kappa_abs = std::abs(kappa_pred[static_cast<std::size_t>(n)]);
