@@ -58,7 +58,9 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
   const int rows = path.simple_path_constraints_rows();
   const int ref_wp_id =
     path.circular() ? positive_mod(state.wp_id + 1, rows) : std::min(state.wp_id + 1, rows - 1);
-  // The row of the table is modified in place when the safety margin is relaxed.
+  // Known issue (same as Python): the row of the table is relaxed in place, so the relaxed bounds
+  // stay in the table and add up while the same row is used. Kept for now because the driving
+  // on kashiwanoha depends on it (see the known issues in docs/spec/mpc-controller.md).
   PathBounds & table_row = path.simple_path_constraints(ref_wp_id);
   const double model_margin = safety_margin(params_.vehicle_width);
   if (model_margin != margin) {

@@ -275,6 +275,11 @@ void ReferencePath::update_simple_path_constraints(const int horizon, const doub
 
 PathBounds & ReferencePath::simple_path_constraints(const int row)
 {
+  return const_cast<PathBounds &>(std::as_const(*this).simple_path_constraints(row));
+}
+
+const PathBounds & ReferencePath::simple_path_constraints(const int row) const
+{
   if (simple_path_constraints_.empty()) {
     throw std::logic_error("simple path constraints are not computed");
   }

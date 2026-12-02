@@ -195,6 +195,23 @@ TEST(MpcSolver, InfeasibleProblemUsesPreviousControl)
   EXPECT_DOUBLE_EQ(actual.steering, expected_steering);
 }
 
+TEST(MpcSolver, KnownIssue_RelaxingSafetyMarginModifiesSimplePathConstraintsTable)
+{
+  // Known issue (same as Python): the infeasible problem is solved again 5 times with the
+  // margins 4/5, 3/5, ..., 0 of the full margin m, and each relaxation widens the row of the table
+  // in place by m - (relaxed margin): m (1 + 2 + 3 + 4 + 5) / 5 = 3 m in total.
+  Fixture f(pose_outside_bounds);
+  MpcSolver solver(make_params());
+  const int used_row = start_wp_id + wp_id_offset + 1;
+  const double full_margin = safety_margin(vehicle_width);
+  const double expected_ub = f.path.simple_path_constraints(used_row).ub[0] + 3 * full_margin;
+
+  const MpcSolverResult result = solver.solve(f.path, f.map, f.state);
+
+  ASSERT_EQ(result.setup_count, 6);
+  EXPECT_NEAR(f.path.simple_path_constraints(used_row).ub[0], expected_ub, 1e-12);
+}
+
 TEST(MpcSolver, WpIdOffsetIsAppliedOncePerCycle)
 {
   // The problem is built 6 times (the first solve and 5 relaxed ones), but the horizon starts

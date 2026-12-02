@@ -69,8 +69,10 @@ public:
 
   // Precomputes the bounds without obstacles for every (waypoint, horizon step).
   void update_simple_path_constraints(int horizon, double safety_margin);
-  // Row of the precomputed table. The MPC modifies the row in place when it relaxes the safety
-  // margin (same as the numpy view in Python).
+  // Row of the precomputed table.
+  const PathBounds & simple_path_constraints(int row) const;
+  // The MPC modifies the row in place when it relaxes the safety margin (known issue, same as the
+  // numpy view in Python).
   PathBounds & simple_path_constraints(int row);
   int simple_path_constraints_rows() const
   {
