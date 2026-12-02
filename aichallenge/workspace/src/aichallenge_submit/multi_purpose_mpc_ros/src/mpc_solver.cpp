@@ -44,7 +44,7 @@ const PathBounds & MpcSolver::simple_path_constraints(const int row) const
 
 PathConstraintsResult MpcSolver::compute_path_bounds(
   const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
-  const int horizon, const double margin)
+  const int horizon, const double margin) const
 {
   if (params_.use_obstacle_avoidance) {
     return update_path_constraints(
@@ -59,26 +59,25 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
   }
   const int ref_wp_id =
     path.circular() ? positive_mod(start.wp_id + 1, rows) : std::min(start.wp_id + 1, rows - 1);
-  // Known issue (same as Python): the row of the table is relaxed in place, so the relaxed bounds
-  // stay in the table and add up while the same row is used. Kept for now because the driving
-  // on kashiwanoha depends on it (see the known issues in docs/spec/mpc-controller.md).
-  PathBounds & table_row = simple_path_constraints_[static_cast<std::size_t>(ref_wp_id)];
+  // Relax a copy of the row so that the table keeps the bounds with the full margin. (The Python
+  // implementation relaxes a numpy view of the table in place, so the relaxed bounds stay and
+  // add up while the same row is used.)
+  PathBounds row = simple_path_constraints_[static_cast<std::size_t>(ref_wp_id)];
   const double model_margin = safety_margin(params_.vehicle_width);
   if (model_margin != margin) {
     const double diff = margin - model_margin;
-    for (std::size_t i = 0; i < table_row.ub.size(); ++i) {
-      table_row.ub[i] -= diff;
-      table_row.lb[i] += diff;
+    for (std::size_t i = 0; i < row.ub.size(); ++i) {
+      row.ub[i] -= diff;
+      row.lb[i] += diff;
     }
-    for (std::size_t i = 0; i < table_row.ub.size(); ++i) {
-      if (table_row.ub[i] < table_row.lb[i]) {
-        table_row.ub[i] = 0.0;
-        table_row.lb[i] = 0.0;
+    for (std::size_t i = 0; i < row.ub.size(); ++i) {
+      if (row.ub[i] < row.lb[i]) {
+        row.ub[i] = 0.0;
+        row.lb[i] = 0.0;
       }
     }
   }
   // The row has N steps; the horizon is shorter near the end of an open path.
-  PathBounds row = table_row;
   row.ub.resize(static_cast<std::size_t>(horizon));
   row.lb.resize(static_cast<std::size_t>(horizon));
   return {std::move(row), {}};
@@ -148,8 +147,7 @@ SolveAttempts MpcSolver::solve_with_relaxation(
   SolveAttempts attempts;
   // Text of the first OSQP failure in this cycle, reported once.
   std::optional<std::string> solver_error;
-  // Builds the QP with the safety margin and solves it; true when it has a solution. The path
-  // bounds may relax the row of the table in place (known issue).
+  // Builds the QP with the safety margin and solves it; true when it has a solution.
   const auto solve_with_margin = [&](const double qp_margin) {
     PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, qp_margin);
     attempts.log_messages.insert(

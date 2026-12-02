@@ -93,9 +93,7 @@ public:
     return static_cast<int>(simple_path_constraints_.size());
   }
 
-  // Computes the control for the current vehicle state. Relaxes the row of the simple bounds
-  // table in place when the safety margin is relaxed (known issue, as the Python implementation
-  // does).
+  // Computes the control for the current vehicle state.
   MpcSolverResult solve(
     const ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state);
 
@@ -109,7 +107,7 @@ private:
   std::vector<double> predict_kappa(int horizon) const;
   PathConstraintsResult compute_path_bounds(
     const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
-    int horizon, double safety_margin);
+    int horizon, double safety_margin) const;
   // Solves the QP, relaxing the safety margin step by step while the problem is infeasible or
   // OSQP fails.
   SolveAttempts solve_with_relaxation(

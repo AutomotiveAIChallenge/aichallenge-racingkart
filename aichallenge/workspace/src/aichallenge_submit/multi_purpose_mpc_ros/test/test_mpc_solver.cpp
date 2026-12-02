@@ -249,21 +249,41 @@ TEST(MpcSolver, SolverFailureUsesPreviousControlWithoutThrowing)
   EXPECT_EQ(static_cast<std::size_t>(failure_messages), expected_failure_messages);
 }
 
-TEST(MpcSolver, KnownIssue_RelaxingSafetyMarginModifiesSimplePathConstraintsTable)
+TEST(MpcSolver, RelaxingSafetyMarginKeepsSimplePathConstraintsTable)
 {
-  // Known issue (same as Python): the infeasible problem is solved again 5 times with the
-  // margins 4/5, 3/5, ..., 0 of the full margin m, and each relaxation widens the row of the table
-  // in place by m - (relaxed margin): m (1 + 2 + 3 + 4 + 5) / 5 = 3 m in total.
+  // The infeasible problem is solved again 5 times with the margins 4/5, 3/5, ..., 0 of the full
+  // margin. The row used for the horizon (the waypoint after start_wp_id + wp_id_offset) keeps
+  // the bounds with the full margin. (The Python implementation widens it in place.)
   Fixture f(pose_outside_bounds);
   MpcSolver solver = make_solver(f.path);
   const int used_row = start_wp_id + wp_id_offset + 1;
-  const double full_margin = safety_margin(vehicle_width);
-  const double expected_ub = solver.simple_path_constraints(used_row).ub[0] + 3 * full_margin;
+  const PathBounds expected = solver.simple_path_constraints(used_row);
 
   const MpcSolverResult result = solver.solve(f.path, f.map, f.state);
 
   ASSERT_EQ(result.setup_count, 6);
-  EXPECT_NEAR(solver.simple_path_constraints(used_row).ub[0], expected_ub, 1e-12);
+  const PathBounds & actual = solver.simple_path_constraints(used_row);
+  EXPECT_EQ(actual.ub, expected.ub);
+  EXPECT_EQ(actual.lb, expected.lb);
+}
+
+TEST(MpcSolver, RelaxedPathBoundsAreWiderByMarginDifference)
+{
+  // The last QP of the cycle uses the margin 0, so its e_y bounds are wider than the row of the
+  // table by the full margin m on each side. The e_y_1 bounds are at the state bounds of l and u
+  // (layout in mpc_qp.hpp).
+  Fixture f(pose_outside_bounds);
+  MpcSolver solver = make_solver(f.path);
+  const int used_row = start_wp_id + wp_id_offset + 1;
+  const PathBounds table_row = solver.simple_path_constraints(used_row);
+  const double full_margin = safety_margin(vehicle_width);
+  const std::size_t e_y_1_row = static_cast<std::size_t>(n_states * (horizon + 1) + n_states);
+
+  const MpcSolverResult result = solver.solve(f.path, f.map, f.state);
+
+  ASSERT_EQ(result.setup_count, 6);
+  EXPECT_NEAR(result.problem.u[e_y_1_row], table_row.ub[0] + full_margin, 1e-12);
+  EXPECT_NEAR(result.problem.l[e_y_1_row], table_row.lb[0] - full_margin, 1e-12);
 }
 
 std::size_t count_messages(const MpcSolverResult & result, const LogMessageKind kind)
