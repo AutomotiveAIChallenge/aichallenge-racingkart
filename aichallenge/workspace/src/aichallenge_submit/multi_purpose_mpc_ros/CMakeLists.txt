@@ -12,6 +12,7 @@ include(GNUInstallDirs)
 ament_auto_add_library(${PROJECT_NAME} SHARED
   src/geometry.cpp
   src/mpc_controller.cpp
+  src/mpc_qp.cpp
   src/mpc_solver.cpp
   src/occupancy_grid_map.cpp
   src/osqp_solver.cpp
