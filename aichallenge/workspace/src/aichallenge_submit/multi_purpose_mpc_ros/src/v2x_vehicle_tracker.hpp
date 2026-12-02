@@ -2,6 +2,7 @@
 #define V2X_VEHICLE_TRACKER_HPP_
 
 #include "geometry.hpp"
+#include "log_message.hpp"
 #include "occupancy_grid_map.hpp"
 
 #include <v2x_msgs/msg/v2_x_vehicle_position_array.hpp>
@@ -22,8 +23,8 @@ class V2xVehicleTracker
 public:
   V2xVehicleTracker(double v_max_safety, double position_jump_threshold);
 
-  // Returns warnings (position jump, too high velocity).
-  std::vector<std::string> update(const v2x_msgs::msg::V2XVehiclePositionArray & msg);
+  // Returns log messages (position jump, too high velocity).
+  std::vector<LogMessage> update(const v2x_msgs::msg::V2XVehiclePositionArray & msg);
 
   // Predicted positions at the given times for the vehicles in the latest message, in the order
   // of the message.

@@ -2,10 +2,10 @@
 #define PATH_CONSTRAINTS_HPP_
 
 #include "geometry.hpp"
+#include "log_message.hpp"
 #include "occupancy_grid_map.hpp"
 #include "reference_path.hpp"
 
-#include <string>
 #include <vector>
 
 namespace multi_purpose_mpc_ros
@@ -15,7 +15,7 @@ struct PathConstraintsResult
 {
   PathBounds bounds;
   // Messages printed by the Python implementation (e.g. no free segment found).
-  std::vector<std::string> warnings;
+  std::vector<LogMessage> log_messages;
 };
 
 // ReferencePath.update_path_constraints in Python: bounds of the drivable area for each step of

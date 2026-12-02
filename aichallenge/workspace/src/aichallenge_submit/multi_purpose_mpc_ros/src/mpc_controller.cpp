@@ -223,10 +223,8 @@ ControlResult MpcController::run(
   if (result.solver.prediction && python_mod(loop_, marker_period) == 0.0) {
     result.prediction_marker = create_prediction_marker(*result.solver.prediction);
   }
-  result.info_messages = result.solver.info_messages;
-  result.warn_messages.insert(
-    result.warn_messages.end(), result.solver.warn_messages.begin(),
-    result.solver.warn_messages.end());
+  const std::vector<LogMessage> & solver_logs = result.solver.log_messages;
+  result.log_messages.insert(result.log_messages.end(), solver_logs.begin(), solver_logs.end());
   return result;
 }
 
@@ -242,7 +240,9 @@ void MpcController::rebuild_reference_path(
   std::optional<ReferencePath> path =
     create_reference_path(map_, trajectory, config_.reference_path);
   if (!path) {
-    result.warn_messages.push_back("failed to rebuild the reference path from the trajectory");
+    result.log_messages.push_back(
+      {LogMessageKind::PathRebuildFailed,
+       "failed to rebuild the reference path from the trajectory"});
     return;
   }
   if (!config_.use_obstacle_avoidance) {
@@ -284,14 +284,14 @@ std::vector<Obstacle> MpcController::filter_obstacles_to_corridor(
   return kept;
 }
 
-std::vector<std::string> MpcController::update_v2x(
+std::vector<LogMessage> MpcController::update_v2x(
   const v2x_msgs::msg::V2XVehiclePositionArray & msg)
 {
-  std::vector<std::string> warnings = v2x_tracker_.update(msg);
+  std::vector<LogMessage> log_messages = v2x_tracker_.update(msg);
   dynamic_obstacles_ =
     predictions_to_obstacles(v2x_tracker_.predict_all(v2x_t_samples_), config_.vehicle_radius);
   obstacles_updated_ = true;
-  return warnings;
+  return log_messages;
 }
 
 void MpcController::update_tuning(const TuningUpdate & update)

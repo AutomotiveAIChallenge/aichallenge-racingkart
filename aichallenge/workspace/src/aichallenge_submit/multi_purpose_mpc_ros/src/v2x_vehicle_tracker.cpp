@@ -21,10 +21,10 @@ V2xVehicleTracker::V2xVehicleTracker(
 {
 }
 
-std::vector<std::string> V2xVehicleTracker::update(
+std::vector<LogMessage> V2xVehicleTracker::update(
   const v2x_msgs::msg::V2XVehiclePositionArray & msg)
 {
-  std::vector<std::string> warnings;
+  std::vector<LogMessage> log_messages;
   std::vector<std::string> active;
   for (const auto & vehicle : msg.vehicles) {
     const std::string & id = vehicle.vehicle_id;
@@ -41,9 +41,10 @@ std::vector<std::string> V2xVehicleTracker::update(
       if (std::hypot(x - prev.x, y - prev.y) > position_jump_threshold_) {
         buffer.clear();
         jumped = true;
-        warnings.push_back(
-          "V2X: position jump for vehicle '" + id + "' (>" +
-          to_python_float_string(position_jump_threshold_) + " m) — velocity reset");
+        log_messages.push_back(
+          {LogMessageKind::V2xPositionJump,
+           "V2X: position jump for vehicle '" + id + "' (>" +
+             to_python_float_string(position_jump_threshold_) + " m) — velocity reset"});
       }
     }
 
@@ -59,9 +60,10 @@ std::vector<std::string> V2xVehicleTracker::update(
         const double vx = (buffer[1].x - buffer[0].x) / dt;
         const double vy = (buffer[1].y - buffer[0].y) / dt;
         if (std::hypot(vx, vy) > v_max_safety_) {
-          warnings.push_back(
-            "V2X: velocity for vehicle '" + id + "' exceeds " +
-            to_python_float_string(v_max_safety_) + " m/s — clamped to zero");
+          log_messages.push_back(
+            {LogMessageKind::V2xVelocityTooHigh,
+             "V2X: velocity for vehicle '" + id + "' exceeds " +
+               to_python_float_string(v_max_safety_) + " m/s — clamped to zero"});
         } else {
           velocity = Velocity{vx, vy};
         }
@@ -71,7 +73,7 @@ std::vector<std::string> V2xVehicleTracker::update(
     active.push_back(id);
   }
   active_ = std::move(active);
-  return warnings;
+  return log_messages;
 }
 
 std::vector<std::pair<std::string, std::vector<Point2d>>> V2xVehicleTracker::predict_all(

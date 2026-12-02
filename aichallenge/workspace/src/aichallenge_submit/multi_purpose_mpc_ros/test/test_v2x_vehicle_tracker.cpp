@@ -104,35 +104,37 @@ TEST(V2xVehicleTracker, PredictionsFollowConstantVelocityFromLatestSample)
   }
 }
 
-TEST(V2xVehicleTracker, PositionJumpResetsVelocityAndWarns)
+TEST(V2xVehicleTracker, PositionJumpResetsVelocityAndReturnsLogMessage)
 {
   // 100 m in 0.1 s is a jump (> 5 m): the velocity is reset.
   V2xVehicleTracker tracker(v_max_safety, small_jump_threshold);
   tracker.update(make_msg(0.0, {d2_at_start}));
   const Vehicle d2_after_jump{vehicle_id, 100.0, 0.0};
-  const std::size_t expected_warnings = 1;
+  const std::size_t expected_log_messages = 1;
   const Point2d expected_velocity{0.0, 0.0};
 
-  const auto warnings = tracker.update(make_msg(0.1, {d2_after_jump}));
+  const auto log_messages = tracker.update(make_msg(0.1, {d2_after_jump}));
 
-  EXPECT_EQ(warnings.size(), expected_warnings);
+  ASSERT_EQ(log_messages.size(), expected_log_messages);
+  EXPECT_EQ(log_messages[0].kind, LogMessageKind::V2xPositionJump);
   const Point2d velocity = velocity_of(tracker, vehicle_id);
   EXPECT_DOUBLE_EQ(velocity.x, expected_velocity.x);
   EXPECT_DOUBLE_EQ(velocity.y, expected_velocity.y);
 }
 
-TEST(V2xVehicleTracker, VelocityAboveSafetyLimitIsZeroedAndWarns)
+TEST(V2xVehicleTracker, VelocityAboveSafetyLimitIsZeroedAndReturnsLogMessage)
 {
   // 50 m in 0.05 s = 1000 m/s > 30 m/s.
   V2xVehicleTracker tracker(v_max_safety, huge_jump_threshold);
   tracker.update(make_msg(0.0, {d2_at_start}));
   const Vehicle d2_too_fast{vehicle_id, 50.0, 0.0};
-  const std::size_t expected_warnings = 1;
+  const std::size_t expected_log_messages = 1;
   const Point2d expected_velocity{0.0, 0.0};
 
-  const auto warnings = tracker.update(make_msg(0.05, {d2_too_fast}));
+  const auto log_messages = tracker.update(make_msg(0.05, {d2_too_fast}));
 
-  EXPECT_EQ(warnings.size(), expected_warnings);
+  ASSERT_EQ(log_messages.size(), expected_log_messages);
+  EXPECT_EQ(log_messages[0].kind, LogMessageKind::V2xVelocityTooHigh);
   const Point2d velocity = velocity_of(tracker, vehicle_id);
   EXPECT_DOUBLE_EQ(velocity.x, expected_velocity.x);
   EXPECT_DOUBLE_EQ(velocity.y, expected_velocity.y);

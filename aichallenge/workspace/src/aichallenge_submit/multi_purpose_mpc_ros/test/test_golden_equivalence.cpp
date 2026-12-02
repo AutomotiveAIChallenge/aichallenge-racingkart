@@ -206,6 +206,15 @@ std::vector<std::string> normalize_messages(std::vector<std::string> messages)
   return messages;
 }
 
+std::vector<std::string> texts_of(const std::vector<LogMessage> & messages)
+{
+  std::vector<std::string> texts;
+  for (const auto & m : messages) {
+    texts.push_back(m.text);
+  }
+  return texts;
+}
+
 std::vector<std::string> to_strings(const YAML::Node & node)
 {
   std::vector<std::string> v;
@@ -325,7 +334,7 @@ TEST_P(GoldenScenario, OutputsMatchPython)
     }
     if (!c["v2x"].IsNull()) {
       const std::vector<std::string> warnings =
-        controller->update_v2x(create_v2x(c["v2x"], stamp_ns));
+        texts_of(controller->update_v2x(create_v2x(c["v2x"], stamp_ns)));
       EXPECT_EQ(normalize_messages(warnings), normalize_messages(to_strings(c["v2x_warnings"])))
         << label;
     }
@@ -343,9 +352,9 @@ TEST_P(GoldenScenario, OutputsMatchPython)
     const ControlResult r = controller->run(
       create_odometry(c["odom"]), trajectory, rclcpp::Time(stamp_ns), control_enabled);
 
-    std::vector<std::string> messages = r.info_messages;
-    messages.insert(messages.end(), r.warn_messages.begin(), r.warn_messages.end());
-    EXPECT_EQ(normalize_messages(messages), normalize_messages(to_strings(c["printed"]))) << label;
+    EXPECT_EQ(
+      normalize_messages(texts_of(r.log_messages)), normalize_messages(to_strings(c["printed"])))
+      << label;
 
     EXPECT_EQ(r.solver.setup_count, c["qp_setup_count"].as<int>()) << label;
     if (c["qp"] && !c["qp"].IsNull()) {

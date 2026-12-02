@@ -130,7 +130,7 @@ public:
     }
     select_segments();
     smooth_border_cells();
-    return PathConstraintsResult{PathBounds{ub_hor_, lb_hor_}, warnings_};
+    return PathConstraintsResult{PathBounds{ub_hor_, lb_hor_}, log_messages_};
   }
 
 private:
@@ -152,9 +152,9 @@ private:
         add_constraint(wp, segments[0].ub, segments[0].lb);
         ++n;
       } else {
-        warnings_.push_back(
-          "No feasible free segment found! wp_id: " + std::to_string(wp_id_) +
-          ", n: " + std::to_string(n));
+        log_messages_.push_back(
+          {LogMessageKind::NoFreeSegment, "No feasible free segment found! wp_id: " +
+                                            std::to_string(wp_id_) + ", n: " + std::to_string(n)});
         add_constraint(wp, Point2d{wp.x, wp.y}, Point2d{wp.x, wp.y});
         ++n;
       }
@@ -246,7 +246,8 @@ private:
       lb_sm = wp.lb_sm;
     }
     if (ub_sm < lb_sm) {
-      warnings_.push_back("!!!! Infeasible path detected !!!!");
+      log_messages_.push_back(
+        {LogMessageKind::InfeasiblePath, "!!!! Infeasible path detected !!!!"});
       ub_sm = 0.0;
       lb_sm = 0.0;
     }
@@ -374,7 +375,7 @@ private:
   std::vector<double> lb_hor_;
   std::vector<std::array<Point2d, 2>> border_cells_hor_;
   std::vector<std::array<Point2d, 2>> border_cells_hor_sm_;
-  std::vector<std::string> warnings_;
+  std::vector<LogMessage> log_messages_;
 };
 }  // namespace
 

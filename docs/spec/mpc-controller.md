@@ -226,7 +226,7 @@ timer（40 Hz）
 | 6 | 停止要求の後は、速度指令を前回の値から `a_min` で減らす（0.5 m/s 未満で 0） | `MpcController::run` |
 | 7 | 加速度 = 100 ×（速度指令 − 実速度）を `[a_min, a_max]` に切り詰め、加速度と舵角に一次ローパスをかける | `MpcController::run` |
 | 8 | ゲインを掛ける前（control_cmd_raw）と掛けた後（control_cmd）の指令を、stamp まで埋めて組み立てる。約 0.25 秒ごとに予測軌跡のマーカーも作る | `create_command`、`create_prediction_marker` |
-| 9 | ノードが publish し、返ってきたメッセージをログに出す（通知は INFO、異常は WARN、5 秒に 1 回に間引く） | `MpcControllerNode::on_timer` |
+| 9 | ノードが publish し、返ってきたメッセージをログに出す（通知は INFO、異常は WARN、メッセージの種類ごとに 5 秒に 1 回に間引く） | `MpcControllerNode::on_timer` |
 
 ### MPC の求解（`MpcSolver::solve()`）
 
@@ -393,7 +393,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 起動時の待ち | timer で待ち続け、5 秒ごとに WARN | 30 秒でタイムアウトして終了 |
 | 参照パスを作れないとき | ERROR を出して次の周期で作り直す | `RuntimeError` で終了 |
 | 終了時（Ctrl-C） | 減速ループはない。停止は `/control/mpc/stop_request` で行う | 最大 5 秒間減速してから速度 0 を publish |
-| ログ | コアが返したメッセージをノードが `RCLCPP_*` で出す（5 秒に 1 回に間引く、英語） | `print()` と `get_logger()`（日本語の WARN もある） |
+| ログ | コアが返したメッセージをノードが `RCLCPP_*` で出す（メッセージの種類ごとに 5 秒に 1 回に間引く、英語） | `print()` と `get_logger()`（日本語の WARN もある） |
 | コアを作る前の V2X | 直近 2 件を保持し、作った直後に渡す | 受信のたびに tracker を更新 |
 | 障害物が地図の端にかかるとき | 地図内の部分だけ描く | `IndexError` で止まる |
 | config の `v2x_obstacle_avoidance` 節 | 常に必須 | 障害物回避が有効なときだけ読む |

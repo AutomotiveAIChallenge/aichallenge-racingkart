@@ -50,7 +50,7 @@ TEST(PathConstraints, WithoutObstacleBoundsAreStaticWidthMinusMargin)
     EXPECT_NEAR(actual.bounds.ub[static_cast<std::size_t>(n)], expected_ub, 1e-9);
     EXPECT_NEAR(actual.bounds.lb[static_cast<std::size_t>(n)], expected_lb, 1e-9);
   }
-  EXPECT_TRUE(actual.warnings.empty());
+  EXPECT_TRUE(actual.log_messages.empty());
 }
 
 TEST(PathConstraints, ObstacleOnPathSelectsWiderFreeSegment)
@@ -69,7 +69,7 @@ TEST(PathConstraints, ObstacleOnPathSelectsWiderFreeSegment)
   EXPECT_NEAR(actual.bounds.lb[0], expected_lb, 1e-9);
 }
 
-TEST(PathConstraints, WithoutFreeSegmentWarnsAndFallsBackToStaticBounds)
+TEST(PathConstraints, WithoutFreeSegmentReturnsLogMessageAndFallsBackToStaticBounds)
 {
   // No free segment: the waypoint itself is used, which is narrower than 2 * margin, so the
   // static bounds are used.
@@ -78,14 +78,15 @@ TEST(PathConstraints, WithoutFreeSegmentWarnsAndFallsBackToStaticBounds)
   const int horizon = 1;
   const double expected_ub = bound_without_obstacle;
   const double expected_lb = -bound_without_obstacle;
-  const std::size_t expected_warnings = 1;
+  const std::size_t expected_log_messages = 1;
 
   const PathConstraintsResult actual = update_path_constraints(
     f.path, f.map, target_wp_id, vehicle_pose, horizon, model_width, margin);
 
   EXPECT_NEAR(actual.bounds.ub[0], expected_ub, 1e-9);
   EXPECT_NEAR(actual.bounds.lb[0], expected_lb, 1e-9);
-  EXPECT_EQ(actual.warnings.size(), expected_warnings);
+  ASSERT_EQ(actual.log_messages.size(), expected_log_messages);
+  EXPECT_EQ(actual.log_messages[0].kind, LogMessageKind::NoFreeSegment);
 }
 
 TEST(PathConstraints, KnownIssue_BoundsStayNarrowUntilDynamicConstraintsAreReset)

@@ -1,6 +1,7 @@
 #ifndef MPC_CONTROLLER_HPP_
 #define MPC_CONTROLLER_HPP_
 
+#include "log_message.hpp"
 #include "mpc_solver.hpp"
 #include "occupancy_grid_map.hpp"
 #include "reference_path.hpp"
@@ -17,7 +18,6 @@
 
 #include <array>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace multi_purpose_mpc_ros
@@ -78,8 +78,8 @@ struct ControlResult
   std::optional<visualization_msgs::msg::MarkerArray> prediction_marker;
   bool path_rebuilt{false};
   MpcSolverResult solver;
-  std::vector<std::string> info_messages;
-  std::vector<std::string> warn_messages;
+  // Messages of this cycle, including those of the solver.
+  std::vector<LogMessage> log_messages;
 };
 
 // One control cycle of the MPC (MPCController._control in Python) without ROS dependencies.
@@ -100,8 +100,8 @@ public:
     const autoware_auto_planning_msgs::msg::Trajectory & trajectory, const rclcpp::Time & stamp,
     bool control_enabled);
 
-  // Updates the V2X obstacles used from the next cycle. Returns warnings of the tracker.
-  std::vector<std::string> update_v2x(const v2x_msgs::msg::V2XVehiclePositionArray & msg);
+  // Updates the V2X obstacles used from the next cycle. Returns log messages of the tracker.
+  std::vector<LogMessage> update_v2x(const v2x_msgs::msg::V2XVehiclePositionArray & msg);
 
   void update_tuning(const TuningUpdate & update);
 

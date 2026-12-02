@@ -2,6 +2,7 @@
 #define MPC_SOLVER_HPP_
 
 #include "geometry.hpp"
+#include "log_message.hpp"
 #include "occupancy_grid_map.hpp"
 #include "osqp_solver.hpp"
 #include "reference_path.hpp"
@@ -9,7 +10,6 @@
 
 #include <array>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace multi_purpose_mpc_ros
@@ -41,8 +41,7 @@ struct MpcSolverResult
   // Predicted (x, y) of the latest successful solve. Kept after a failure, as in Python.
   std::optional<std::vector<Point2d>> prediction;
   // Messages printed by the Python implementation.
-  std::vector<std::string> info_messages;
-  std::vector<std::string> warn_messages;
+  std::vector<LogMessage> log_messages;
   // The last QP set up in this cycle and its solution (for diagnosis and the equivalence tests).
   int setup_count{0};
   QpProblem problem;

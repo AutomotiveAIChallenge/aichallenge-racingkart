@@ -69,8 +69,8 @@ PathBounds MpcSolver::compute_path_bounds(
   if (params_.use_obstacle_avoidance) {
     PathConstraintsResult constraints = update_path_constraints(
       path, map, state.wp_id + 1, state.pose, horizon, params_.vehicle_width, margin);
-    result.warn_messages.insert(
-      result.warn_messages.end(), constraints.warnings.begin(), constraints.warnings.end());
+    result.log_messages.insert(
+      result.log_messages.end(), constraints.log_messages.begin(), constraints.log_messages.end());
     return constraints.bounds;
   }
 
@@ -268,9 +268,10 @@ MpcSolverResult MpcSolver::solve(
       ++result.setup_count;
       if (infeasibility_counter_ == 0 && all_curvatures_nonzero(result.solution, horizon)) {
         if (last_solved_wp_id_ != state.wp_id) {
-          result.info_messages.push_back(
-            "Relaxed safety margin by " + to_python_float_string(relaxed) + " (" +
-            std::to_string(n_relaxation_steps - i) + "/5) to solve the problem");
+          result.log_messages.push_back(
+            {LogMessageKind::SafetyMarginRelaxed,
+             "Relaxed safety margin by " + to_python_float_string(relaxed) + " (" +
+               std::to_string(n_relaxation_steps - i) + "/5) to solve the problem"});
         }
         break;
       }
@@ -284,7 +285,7 @@ MpcSolverResult MpcSolver::solve(
   }
 
   if (infeasibility_counter_ > horizon - 1 && infeasibility_counter_ % 100 == 0) {
-    result.warn_messages.push_back("No control signal computed!");
+    result.log_messages.push_back({LogMessageKind::NoControlSignal, "No control signal computed!"});
   }
   result.prediction = current_prediction_;
   return result;
@@ -318,8 +319,10 @@ void MpcSolver::apply_solution(
   current_prediction_ = std::move(prediction);
 
   if (infeasibility_counter_ > horizon - 1) {
-    result.info_messages.push_back(
-      "Problem solved after " + std::to_string(infeasibility_counter_) + " infeasible iterations");
+    result.log_messages.push_back(
+      {LogMessageKind::SolvedAfterInfeasible, "Problem solved after " +
+                                                std::to_string(infeasibility_counter_) +
+                                                " infeasible iterations"});
   }
   infeasibility_counter_ = 0;
   last_solved_wp_id_ = state.wp_id;

@@ -19,7 +19,7 @@ namespace multi_purpose_mpc_ros
 namespace
 {
 constexpr char package_name[] = "multi_purpose_mpc_ros";
-// Messages that can be printed every cycle are throttled (autoware-ros-nodes.md).
+// Messages that can be printed every cycle are throttled per kind (autoware-ros-nodes.md).
 constexpr int log_throttle_ms = 5000;
 // Only the latest samples matter to the V2X tracker (two samples per vehicle).
 constexpr std::size_t max_pending_v2x = 2;
@@ -222,7 +222,7 @@ void MpcControllerNode::on_timer()
     "control", std::chrono::duration<double>(ExecutionStats::Clock::now() - start).count());
 
   publish(result);
-  log_messages(result.info_messages, result.warn_messages);
+  write_logs(result.log_messages);
 }
 
 bool MpcControllerNode::try_create_controller(const rclcpp::Time & now)
@@ -241,7 +241,7 @@ bool MpcControllerNode::try_create_controller(const rclcpp::Time & now)
     return false;
   }
   for (const auto & msg : pending_v2x_) {
-    log_messages({}, controller_->update_v2x(*msg));
+    write_logs(controller_->update_v2x(*msg));
   }
   pending_v2x_.clear();
 
@@ -262,21 +262,51 @@ void MpcControllerNode::publish(const ControlResult & result)
   }
 }
 
-void MpcControllerNode::log_messages(
-  const std::vector<std::string> & info, const std::vector<std::string> & warn)
+void MpcControllerNode::write_logs(const std::vector<LogMessage> & log_messages)
 {
-  for (const auto & message : info) {
-    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", message.c_str());
+  for (const auto & message : log_messages) {
+    write_log(message);
   }
-  for (const auto & message : warn) {
-    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", message.c_str());
+}
+
+void MpcControllerNode::write_log(const LogMessage & message)
+{
+  // RCLCPP_*_THROTTLE keeps one state per call site, so each kind has its own call site to keep a
+  // message repeated every cycle from hiding the other messages. Do not merge the cases even when
+  // they have the same level.
+  const char * text = message.text.c_str();
+  switch (message.kind) {
+    case LogMessageKind::PathRebuildFailed:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
+    case LogMessageKind::SafetyMarginRelaxed:
+      RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
+    case LogMessageKind::NoControlSignal:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
+    case LogMessageKind::SolvedAfterInfeasible:
+      RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
+    case LogMessageKind::NoFreeSegment:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
+    case LogMessageKind::InfeasiblePath:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
+    case LogMessageKind::V2xPositionJump:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
+    case LogMessageKind::V2xVelocityTooHigh:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
   }
 }
 
 void MpcControllerNode::on_v2x(const V2XVehiclePositionArray::ConstSharedPtr msg)
 {
   if (controller_) {
-    log_messages({}, controller_->update_v2x(*msg));
+    write_logs(controller_->update_v2x(*msg));
     return;
   }
   pending_v2x_.push_back(msg);

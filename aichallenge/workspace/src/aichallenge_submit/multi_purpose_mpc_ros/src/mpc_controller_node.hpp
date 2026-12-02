@@ -3,6 +3,7 @@
 
 #include "config_loader.hpp"
 #include "execution_stats.hpp"
+#include "log_message.hpp"
 #include "mpc_controller.hpp"
 #include "occupancy_grid_map.hpp"
 
@@ -47,7 +48,8 @@ private:
   void on_timer();
   bool try_create_controller(const rclcpp::Time & now);
   void publish(const ControlResult & result);
-  void log_messages(const std::vector<std::string> & info, const std::vector<std::string> & warn);
+  void write_logs(const std::vector<LogMessage> & log_messages);
+  void write_log(const LogMessage & message);
 
   void on_v2x(const V2XVehiclePositionArray::ConstSharedPtr msg);
   void on_stop_request(const std_msgs::msg::Empty::ConstSharedPtr msg);
