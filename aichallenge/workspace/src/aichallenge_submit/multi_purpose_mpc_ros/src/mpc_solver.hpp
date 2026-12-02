@@ -51,13 +51,6 @@ struct MpcSolverResult
   QpSolution solution;
 };
 
-// QP of one solve and the log messages found while building it.
-struct QpBuildResult
-{
-  QpProblem problem;
-  std::vector<LogMessage> log_messages;
-};
-
 // Start of the horizon of one solve, computed from the vehicle state.
 struct HorizonStart
 {
@@ -108,9 +101,11 @@ public:
   void set_params(const MpcSolverParams & params) { params_ = params; }
 
 private:
-  QpBuildResult build_problem(
-    const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
-    int horizon, double safety_margin);
+  // Curvature predicted by the previous solution, shifted by one step (at least horizon values).
+  std::vector<double> predicted_curvature(int horizon) const;
+  QpProblem build_problem(
+    const ReferencePath & path, const HorizonStart & start, int horizon,
+    const std::vector<double> & kappa_pred, const PathBounds & bounds) const;
   PathConstraintsResult compute_path_bounds(
     const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
     int horizon, double safety_margin);

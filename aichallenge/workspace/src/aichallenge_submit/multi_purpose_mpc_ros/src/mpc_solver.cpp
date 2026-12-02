@@ -86,17 +86,9 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
   return {std::move(row), {}};
 }
 
-QpBuildResult MpcSolver::build_problem(
-  const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
-  const int horizon, const double margin)
+std::vector<double> MpcSolver::predicted_curvature(const int horizon) const
 {
-  const int nx_n = n_states * (horizon + 1);
-  const int nu_n = n_inputs * horizon;
-  const int n_vars = nx_n + nu_n;
-  const int n_rate = horizon - 1;
-
-  // Curvature predicted by the previous solution, shifted by one step. The last one is repeated
-  // when the previous horizon was shorter (near the end of an open path).
+  // The last one is repeated when the previous horizon was shorter (near the end of an open path).
   const int previous_steps = static_cast<int>(current_control_.size()) / n_inputs;
   std::vector<double> kappa_pred;
   for (int i = 0; i < std::max(previous_steps, horizon); ++i) {
@@ -104,6 +96,17 @@ QpBuildResult MpcSolver::build_problem(
     const double steering = current_control_[static_cast<std::size_t>(n_inputs * step + 1)];
     kappa_pred.push_back(std::tan(steering) / params_.wheel_base);
   }
+  return kappa_pred;
+}
+
+QpProblem MpcSolver::build_problem(
+  const ReferencePath & path, const HorizonStart & start, const int horizon,
+  const std::vector<double> & kappa_pred, const PathBounds & bounds) const
+{
+  const int nx_n = n_states * (horizon + 1);
+  const int nu_n = n_inputs * horizon;
+  const int n_vars = nx_n + nu_n;
+  const int n_rate = horizon - 1;
 
   std::vector<MatrixEntry> a_entries;
   std::vector<double> uq(static_cast<std::size_t>(n_states * horizon), 0.0);
@@ -149,8 +152,6 @@ QpBuildResult MpcSolver::build_problem(
     umax_v = std::min(vmax_dyn, umax_v);
   }
 
-  PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, margin);
-  const PathBounds & bounds = path_bounds.bounds;
   if (static_cast<int>(bounds.ub.size()) != horizon) {
     throw std::logic_error("the path constraints do not match the horizon");
   }
@@ -225,7 +226,7 @@ QpBuildResult MpcSolver::build_problem(
     }
   }
   problem.p = make_csc_matrix(n_vars, n_vars, std::move(p_entries));
-  return {std::move(problem), std::move(path_bounds.log_messages)};
+  return problem;
 }
 
 MpcSolverResult MpcSolver::solve(
@@ -243,10 +244,17 @@ MpcSolverResult MpcSolver::solve(
   start.spatial_state = to_spatial_state(path.get_waypoint(current_wp_id), state.pose);
   result.horizon_start_wp_id = start.wp_id;
 
+  const std::vector<double> kappa_pred = predicted_curvature(horizon);
+  // Builds the QP with the safety margin; the path bounds may relax the table (known issue).
+  const auto build = [&](const double qp_margin) {
+    PathConstraintsResult path_bounds = compute_path_bounds(path, map, start, horizon, qp_margin);
+    result.log_messages.insert(
+      result.log_messages.end(), path_bounds.log_messages.begin(), path_bounds.log_messages.end());
+    return build_problem(path, start, horizon, kappa_pred, path_bounds.bounds);
+  };
+
   const double margin = safety_margin(params_.vehicle_width);
-  QpBuildResult built = build_problem(path, map, start, horizon, margin);
-  result.log_messages = std::move(built.log_messages);
-  result.problem = std::move(built.problem);
+  result.problem = build(margin);
   result.solution = solve_qp(result.problem);
   result.setup_count = 1;
   // Text of the first OSQP failure in this cycle, reported once.
@@ -259,10 +267,7 @@ MpcSolverResult MpcSolver::solve(
     // Infeasible or failed: relax the safety margin step by step.
     for (int i = 1; i <= n_relaxation_steps; ++i) {
       const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
-      built = build_problem(path, map, start, horizon, relaxed);
-      result.log_messages.insert(
-        result.log_messages.end(), built.log_messages.begin(), built.log_messages.end());
-      result.problem = std::move(built.problem);
+      result.problem = build(relaxed);
       result.solution = solve_qp(result.problem);
       ++result.setup_count;
       if (result.solution.failed && !solver_error) {
