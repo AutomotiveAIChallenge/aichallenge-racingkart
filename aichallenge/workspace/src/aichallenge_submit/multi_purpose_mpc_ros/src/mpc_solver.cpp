@@ -56,7 +56,7 @@ MpcSolverResult MpcSolver::solve(
 {
   MpcSolverResult result;
 
-  const int current_wp_id = find_current_waypoint(path, state.s);
+  const int current_wp_id = state.wp_id;
   const int horizon =
     path.circular() ? params_.horizon : std::min(params_.horizon, path.size() - current_wp_id);
   HorizonStart start;

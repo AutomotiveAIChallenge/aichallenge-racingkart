@@ -250,9 +250,8 @@ PathRebuildResult MpcController::rebuild_reference_path(
 
 void MpcController::set_vehicle_pose(const Pose2d & pose)
 {
-  const PathPosition position = locate_on_path(path_, pose);
   state_.pose = pose;
-  state_.s = position.s;
+  state_.wp_id = find_closest_waypoint(path_, pose.x, pose.y);
 }
 
 void MpcController::redraw_obstacles()

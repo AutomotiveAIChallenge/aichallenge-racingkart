@@ -212,18 +212,6 @@ std::optional<ReferencePath> ReferencePath::create(
 ReferencePath::ReferencePath(std::vector<Waypoint> waypoints, const ReferencePathParams & params)
 : waypoints_(std::move(waypoints)), params_(params)
 {
-  segment_lengths_.assign(1, 0.0);
-  for (std::size_t i = 0; i + 1 < waypoints_.size(); ++i) {
-    const double dx = waypoints_[i + 1].x - waypoints_[i].x;
-    const double dy = waypoints_[i + 1].y - waypoints_[i].y;
-    segment_lengths_.push_back(std::pow(dx * dx + dy * dy, 0.5));
-  }
-  cumulative_lengths_.resize(segment_lengths_.size());
-  double sum = 0.0;
-  for (std::size_t i = 0; i < segment_lengths_.size(); ++i) {
-    sum = (i == 0) ? segment_lengths_[0] : sum + segment_lengths_[i];
-    cumulative_lengths_[i] = sum;
-  }
 }
 
 const Waypoint & ReferencePath::get_waypoint(int wp_id) const
@@ -254,35 +242,6 @@ int find_closest_waypoint(const ReferencePath & path, const double x, const doub
     }
   }
   return closest;
-}
-
-PathPosition locate_on_path(const ReferencePath & path, const Pose2d & pose)
-{
-  PathPosition position;
-  position.wp_id = find_closest_waypoint(path, pose.x, pose.y);
-  position.s = path.cumulative_lengths().at(static_cast<std::size_t>(position.wp_id));
-  return position;
-}
-
-int find_current_waypoint(const ReferencePath & path, const double s)
-{
-  const std::vector<double> & length_cum = path.cumulative_lengths();
-  const int n = static_cast<int>(length_cum.size());
-  int next_wp_id = n;
-  for (int i = 0; i < n; ++i) {
-    if (length_cum[static_cast<std::size_t>(i)] > s) {
-      next_wp_id = i;
-      break;
-    }
-  }
-  if (next_wp_id == n) {
-    return n - 1;
-  }
-  const int prev_wp_id = next_wp_id - 1;
-  // A negative index counts from the end, as in Python.
-  const double s_next = length_cum[static_cast<std::size_t>(next_wp_id)];
-  const double s_prev = length_cum[static_cast<std::size_t>(prev_wp_id < 0 ? n - 1 : prev_wp_id)];
-  return (std::abs(s - s_next) < std::abs(s - s_prev)) ? next_wp_id : prev_wp_id;
 }
 
 }  // namespace multi_purpose_mpc_ros

@@ -65,9 +65,8 @@ struct Fixture
 
   explicit Fixture(const Pose2d & pose)
   {
-    const PathPosition position = locate_on_path(path, pose);
     state.pose = pose;
-    state.s = position.s;
+    state.wp_id = find_closest_waypoint(path, pose.x, pose.y);
   }
 };
 
@@ -115,9 +114,8 @@ TEST(MpcSolver, OpenPathNearEndUsesBoundsOfLastWaypoint)
     });
   ReferencePath path = *make_straight_path(map);
   VehicleState state;
-  const PathPosition position = locate_on_path(path, pose_near_end);
   state.pose = pose_near_end;
-  state.s = position.s;
+  state.wp_id = find_closest_waypoint(path, pose_near_end.x, pose_near_end.y);
   MpcSolver solver(make_params());
   // The last waypoint is wider than the narrow band at the start, so they can be told apart.
   const double expected_ub = path.waypoints().back().ub - safety_margin(vehicle_width);

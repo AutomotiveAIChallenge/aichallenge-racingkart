@@ -2,7 +2,7 @@
 #define REFERENCE_PATH_HPP_
 
 // Reference path (core): waypoints with the drivable width and the reference velocity, and the
-// position of the vehicle on the path.
+// waypoint nearest to the vehicle.
 
 #include "geometry.hpp"
 #include "occupancy_grid_map.hpp"
@@ -54,42 +54,24 @@ public:
   const std::vector<Waypoint> & waypoints() const { return waypoints_; }
   int size() const { return static_cast<int>(waypoints_.size()); }
   bool circular() const { return params_.circular; }
-  // segment_lengths[i] is the distance from waypoint i-1 to i (segment_lengths[0] == 0).
-  const std::vector<double> & segment_lengths() const { return segment_lengths_; }
-  const std::vector<double> & cumulative_lengths() const { return cumulative_lengths_; }
 
 private:
   ReferencePath(std::vector<Waypoint> waypoints, const ReferencePathParams & params);
 
   std::vector<Waypoint> waypoints_;
   ReferencePathParams params_;
-  std::vector<double> segment_lengths_;
-  std::vector<double> cumulative_lengths_;
 };
 
-// Nearest waypoint of a pose and the distance along the path to it.
-struct PathPosition
-{
-  int wp_id{0};
-  double s{0.0};  // [m]
-};
-
-// Pose of the vehicle and its distance along the reference path (BicycleModel in Python).
+// Pose of the vehicle and its nearest waypoint (BicycleModel in Python keeps the distance s along
+// the path and looks the waypoint up from it).
 struct VehicleState
 {
   Pose2d pose;
-  double s{0.0};  // distance along the path [m]
+  int wp_id{0};
 };
 
 // Index of the waypoint nearest to (x, y) (get_closest_waypoint in Python).
 int find_closest_waypoint(const ReferencePath & path, double x, double y);
-
-// Nearest waypoint of the pose and the distance along the path to it
-// (BicycleModel.update_states / update_reference_path in Python).
-PathPosition locate_on_path(const ReferencePath & path, const Pose2d & pose);
-
-// Waypoint ID from the distance along the path (get_current_waypoint in Python).
-int find_current_waypoint(const ReferencePath & path, double s);
 
 }  // namespace multi_purpose_mpc_ros
 
