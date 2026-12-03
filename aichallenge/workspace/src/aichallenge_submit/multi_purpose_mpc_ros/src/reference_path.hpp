@@ -18,7 +18,7 @@ struct ReferencePathParams
   double resolution{0.6};     // waypoint spacing [m]
   int smoothing_distance{2};  // half window of the moving average [waypoints]
   double max_width{6.0};      // maximum search distance to each side [m]
-  bool circular{true};        // the path is a closed loop
+  bool circular{true};        // closed loop: the last waypoint is followed by the first one
 };
 
 struct Waypoint

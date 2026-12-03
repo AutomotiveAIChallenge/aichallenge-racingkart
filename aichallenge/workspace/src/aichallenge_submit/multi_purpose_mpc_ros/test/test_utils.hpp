@@ -91,6 +91,29 @@ inline std::optional<ReferencePath> make_straight_path(
     make_straight_path_params());
 }
 
+// ---- Circular path -------------------------------------------------------------------------
+// 72 points on a circle of radius 5 m around (10, 10), 0.44 m apart (no resampling at 0.6 m).
+constexpr double circle_radius = 5.0;
+constexpr int circle_points = 72;
+
+inline std::optional<ReferencePath> make_circle_path(
+  const OccupancyGridMap & map, const bool close_trajectory = false)
+{
+  std::vector<double> x;
+  std::vector<double> y;
+  std::vector<double> v;
+  for (int i = 0; i < circle_points + (close_trajectory ? 1 : 0); ++i) {
+    const double theta = 2.0 * pi * (i % circle_points) / circle_points;
+    x.push_back(10.0 + circle_radius * std::cos(theta));
+    y.push_back(10.0 + circle_radius * std::sin(theta));
+    v.push_back(1.0);
+  }
+  ReferencePathParams params = make_straight_path_params();
+  params.resolution = 0.6;
+  params.circular = true;
+  return ReferencePath::create(map, x, y, v, params);
+}
+
 // Band around the straight path: free cells are 8.0 m <= y <= 12.0 m, so the nearest occupied
 // cells from the path (y = 10 m) are y = 12.1 m and y = 7.9 m.
 constexpr double distance_to_band_wall = 2.1;

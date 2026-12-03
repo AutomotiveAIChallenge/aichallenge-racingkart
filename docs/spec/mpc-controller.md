@@ -110,7 +110,7 @@ multi_purpose_mpc_ros/
 | `reference_path.resolution` | waypoint 間隔 [m] |
 | `reference_path.smoothing_distance` | 平滑化の移動平均の片側点数 |
 | `reference_path.max_width` | 左右の走行可能幅を探索する最大距離 [m] |
-| `reference_path.circular` | trajectory が閉ループか（閉ループ→true / 開経路→false） |
+| `reference_path.circular` | trajectory が閉ループか（閉ループ→true / 開経路→false）。true のとき、最後の waypoint の次は最初の waypoint になる |
 | `bicycle_model.length` | ホイールベース L [m] |
 | `bicycle_model.width` | 車幅 [m]（安全マージン込み）。`width / √2` を経路制約から差し引く |
 | `mpc.N` | 予測ホライズン（waypoint 数） |
@@ -184,7 +184,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
 | `MpcController` | コア | 1 周期の処理（参照パスの作り直し、障害物の描き直し、状態の更新、求解、停止時の減速、加速度の計算、ローパス）。指令とマーカーをメッセージとして組み立てる | `MPCController._control()`、`run()` の初期化 |
 | `MpcSolver` | コア | 前回の解から曲率を予測し、経路制約を求めて `build_qp` で QP を作り、OSQP で解く。安全マージンを緩めた解き直し（`solve_with_relaxation`）、曲率から舵角への換算、解けないとき（OSQP の失敗を含む）に前回の解を使う | `MPC` |
 | `mpc_qp` | コア | パラメータと 1 回分の入力（horizon、開始 waypoint、初期状態、予測曲率、経路制約）から P, q, A, l, u を組み立てる（`build_qp`、引数だけで決まる） | `MPC._init_problem()` |
-| `ReferencePath` | コア | trajectory の点列から waypoint（位置・方位・曲率）を作り、左右の走行可能幅を地図から測り、最寄りの trajectory 点の速度を割り当てる。車両の最寄り waypoint を求める（`VehicleState`、`find_closest_waypoint`） | `ReferencePath`、`_assign_velocity_from_trajectory()`、`BicycleModel` の最寄り waypoint の計算 |
+| `ReferencePath` | コア | trajectory の点列から waypoint（位置・方位・曲率）を作り（`circular` なら、最後の点から最初の点への区間も補間し、移動平均と前後の点を周回で取って、重複のない 1 周分にする）、左右の走行可能幅を地図から測り、最寄りの trajectory 点の速度を割り当てる。車両の最寄り waypoint を求める（`VehicleState`、`find_closest_waypoint`） | `ReferencePath`、`_assign_velocity_from_trajectory()`、`BicycleModel` の最寄り waypoint の計算 |
 | `path_constraints` | コア | 障害物を描いた地図で、各 waypoint の空き区間を探し、つながる組み合わせを選び、境界を平滑化する（`update_path_constraints`）。障害物なしの経路制約を waypoint の幅から求める（`simple_path_bounds`） | `ReferencePath.update_path_constraints()`、`update_simple_path_constraints()` |
 | `spatial_bicycle_model` | コア | 地図座標と経路基準の状態の変換、線形化、安全マージン（純関数） | `BicycleModel` |
 | `OccupancyGridMap` | コア | PGM の画素の 2 値化と小さな穴埋め、座標変換、円形障害物の描き込みとリセット | `Map` |
@@ -423,6 +423,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 実行中の `v_max` の変更 | m/s に換算して速度の上限だけに使う | 停止後の減速の上限に km/h のまま入り、全 waypoint の参照速度を `v_max` で上書きする（次の参照パスの作り直しまで） |
 | 実行中の `steering_tire_angle_gain_var` の変更 | 出力の舵角に掛ける値と、MPC の舵角速度の上限（`steer_rate_max` / gain）の両方を変える | 出力の舵角に掛ける値だけを変え、MPC の舵角速度の上限は作ったときの gain のまま |
 | 周回しない経路の終端 | horizon を縮めて解き、終端より先の経路制約は最後の waypoint の幅を使う | 経路制約表の行と horizon の長さが合わず `ValueError` で止まる |
+| 周回経路（`circular: true`）の waypoint | 重複のない 1 周分。最後の点から最初の点への区間も補間し（trajectory の最後の点が最初の点と同じなら、その 1 点は捨てる）、移動平均と曲率の前後の点を周回で取る。先頭の waypoint にも曲率が入る | 先頭の `3 × smoothing_distance` 点を末尾に足してから補間・平滑化するので、末尾の waypoint が先頭の waypoint と重なる。先頭の waypoint の曲率は 0 |
 | 障害物ありの経路制約 | その周期の地図だけから決める | 前の周期の値が上限になり、狭まる一方 |
 | 障害物なしの経路制約 | 表を持たず、解くたびに waypoint の幅と（緩めた）安全マージンから求める。緩めても道路の端を超えない | 事前計算した表の行がその場で書き換わり、緩めた分が積み重なる。表の行は waypoint 数 − 1 で折り返すので、周回のつなぎ目の後は動力学の waypoint と 1 個ずれる |
 | マーカーの frame_id | trajectory の frame_id（今は `"map"`） | `"map"` 固定 |
@@ -477,7 +478,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 同じ問題でも解が実行ごとにわずかに変わる | `solve_qp()` / `MPC._init_problem()` の `setup(..., verbose=False)` | OSQP を既定の設定で使っており、`adaptive_rho_interval` が 0 なので、ρ を更新する反復の間隔を、反復にかかった時間がセットアップ時間の 0.4 倍を超えたかどうかで決める（PROFILING ありでビルドした OSQP。C++ 版が使う humble の OSQP は PROFILING あり。Python 版の osqp パッケージは未確認）。そのため同じ QP でも計算機の負荷によって解が変わり、テストで解の値を完全一致で比べられない（例：速度指令が 1e-7 程度ずれた）。`adaptive_rho_interval` を固定すれば決まるが、Python 版と設定が変わる |
 | 最寄り waypoint の全探索 | `find_closest_waypoint()` / `BicycleModel.get_closest_waypoint()` | 毎周期、全 waypoint との距離を計算している |
 
-kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha の地図・config・trajectory を使った一時的なテスト（簡単な車両モデルの閉ループ）で原因を確かめた。初期位置の向きは `imu_gnss_poser` がレースラインの向き（スタート地点で −110.8°）から決めるが、AWSIM の車の向きはこれと違っていた（止まった時点の向きから約 −155° と推定）。EKF が実際の向きに収束するまでの間に車が道路の右端へ寄り、マージンを 0 まで緩めても解けなくなって止まった。kashiwanoha の道幅は約 3.0〜3.1 m で、安全マージン 1.63 m では 378 個の waypoint のうち 272 個で上下が逆になるため、普段から毎周期マージンを緩めて解いており（4/5 で残る幅は約 0.44 m）、余裕がない。障害物なしのモードも、経路制約表の行のコピーを緩めるように直した時点では同じように止まった（直す前は、表の行がその場で広がり続けるため経路に戻れていた）。RViz の 2D Pose Estimate で AWSIM と同じ位置・向きに合わせると、障害物回避のオン・オフどちらでも走った。その後、障害物なしの経路制約を解くたびに waypoint の幅から求めるように変えた（緩めた経路制約が道路の端を超えなくなり、上下が逆になる waypoint では行のコピーを緩めたときより狭くなる）。この変更後の走行は、kashiwanoha の地図と trajectory を使った簡単な車両モデルの閉ループで解けない周期がないことだけ確かめており、AWSIM では未確認。Python 版の障害物回避も同じ経過で止まるかは未確認（AWSIM で走り出せないことは確認済み）。
+kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha の地図・config・trajectory を使った一時的なテスト（簡単な車両モデルの閉ループ）で原因を確かめた。初期位置の向きは `imu_gnss_poser` がレースラインの向き（スタート地点で −110.8°）から決めるが、AWSIM の車の向きはこれと違っていた（止まった時点の向きから約 −155° と推定）。EKF が実際の向きに収束するまでの間に車が道路の右端へ寄り、マージンを 0 まで緩めても解けなくなって止まった。kashiwanoha の道幅は約 3.0〜3.1 m で、安全マージン 1.63 m では 378 個の waypoint のうち 272 個（周回経路の重複をなくした後は 377 個のうち 271 個）で上下が逆になるため、普段から毎周期マージンを緩めて解いており（4/5 で残る幅は約 0.44 m）、余裕がない。障害物なしのモードも、経路制約表の行のコピーを緩めるように直した時点では同じように止まった（直す前は、表の行がその場で広がり続けるため経路に戻れていた）。RViz の 2D Pose Estimate で AWSIM と同じ位置・向きに合わせると、障害物回避のオン・オフどちらでも走った。その後、障害物なしの経路制約を解くたびに waypoint の幅から求めるように変えた（緩めた経路制約が道路の端を超えなくなり、上下が逆になる waypoint では行のコピーを緩めたときより狭くなる）。この変更後の走行は、kashiwanoha の地図と trajectory を使った簡単な車両モデルの閉ループで解けない周期がないことだけ確かめており、AWSIM では未確認。Python 版の障害物回避も同じ経過で止まるかは未確認（AWSIM で走り出せないことは確認済み）。
 
 ### C++ 版で直したもの（Python 版には残る）
 
@@ -489,6 +490,7 @@ kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha
 | 障害物ありの経路制約が狭まる一方 | `ReferencePath.update_path_constraints()` の `wp.ub_sm` / `wp.lb_sm` | 前回の `ub_sm` / `lb_sm` が次の周期の上限になり、V2X の更新か参照パスの再構築で `reset_dynamic_constraints()` されるまで広がらない | その周期の地図だけから決める |
 | 周回しない経路の終端で止まる | `MPC._init_problem()` の `xmin_dyn[self.nx::self.nx] = lb` | `circular: false` で残りの waypoint が N より少なくなると、経路制約表の行（長さ N）と horizon の長さが合わず `ValueError` になる。また経路制約表の行の番号が表の先頭に戻る | horizon を縮め、終端より先の経路制約は最後の waypoint の幅を使う |
 | 経路制約表がその場で書き換わる | `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（numpy の view）が書き換わり元に戻らない。同じ行を使う間、緩めた分が積み重なって境界が広がり、道路の幅を超えることもある | 表を持たず、解くたびに waypoint の幅と緩めた安全マージンから求める（幅が足りなければ上下とも 0）。緩めても道路の端を超えない。kashiwanoha では初期位置・向きを AWSIM に合わせる必要がある（上の既知の問題） |
+| 周回経路のつなぎ目で horizon が乱れる | `ReferencePath._construct_path()` の `wp_x + wp_x[:self.smoothing_distance * 3]`、`get_waypoint()` | 末尾の waypoint が先頭と重なったまま、`get_waypoint()` は waypoint 数で折り返す。horizon がつなぎ目をまたぐと、重なった区間をもう一度たどる。移植した C++ 版で測ると、デフォルトのコースでは末尾の 16 個が先頭と重なり、11.19 m 逆戻りするステップが入る（現在の waypoint が 504〜509 のとき）。kashiwanoha では 1 個が重なり、長さ 0 のステップが入る（356〜375 のとき） | 重複のない 1 周分の waypoint を作る（デフォルトのコースは 526 → 509 個、kashiwanoha は 378 → 377 個）。走行は簡単な車両モデルの閉ループで確かめただけで、AWSIM では未確認 |
 | 範囲外のパラメータを検査しない | `param_cb` | `ros2 param set` の値を検査せずに反映する。移植した C++ 版でも、負の `v_max` は `std::clamp` の上限が下限より小さくなり（未定義動作）、`steering_tire_angle_gain_var` が 0 だと舵角速度の上限が 0 除算になり、負の `ay_max` は速度の上限が NaN になっていた | 範囲外の値を拒否する（上の [ROS パラメータ](#ros-パラメータ)）。起動時の config の値は検査していない |
 | 地図の端の障害物で止まる | `Map.add_obstacles()` | 障害物を描く正方形が地図の端にかかると numpy のスライスと mask の形が合わず `IndexError` になる | 移植時から、地図内の部分だけ描く |
 
