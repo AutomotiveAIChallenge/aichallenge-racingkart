@@ -45,9 +45,7 @@ Dynamics linearize_along_path(
   for (int n = 0; n < horizon; ++n) {
     const Waypoint & current = path.get_waypoint(inputs.start_wp_id + n);
     const Waypoint & next = path.get_waypoint(inputs.start_wp_id + n + 1);
-    const double dx = next.x - current.x;
-    const double dy = next.y - current.y;
-    const double delta_s = std::pow(dx * dx + dy * dy, 0.5);
+    const double delta_s = std::hypot(next.x - current.x, next.y - current.y);
     const double kappa_ref = current.kappa;
     const double v_ref = std::clamp(current.v_ref, 0.0, params.v_max);
 

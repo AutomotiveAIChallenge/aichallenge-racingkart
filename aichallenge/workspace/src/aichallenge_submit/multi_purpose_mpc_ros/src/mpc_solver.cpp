@@ -123,7 +123,8 @@ SolveAttempts MpcSolver::solve_with_relaxation(
   if (!solve_with_margin(margin)) {
     // Infeasible or failed: relax the safety margin step by step (4/5, 3/5, ..., 0).
     for (int i = 1; i <= n_relaxation_steps; ++i) {
-      const double relaxed = margin * ((n_relaxation_steps - i) / 5.0);
+      const double relaxed =
+        margin * (static_cast<double>(n_relaxation_steps - i) / n_relaxation_steps);
       // As in Python, a relaxed solution ends the relaxation only when the previous cycle was
       // solved; otherwise the margin is relaxed down to 0.
       if (solve_with_margin(relaxed) && infeasibility_counter_ == 0) {
@@ -131,7 +132,8 @@ SolveAttempts MpcSolver::solve_with_relaxation(
           attempts.log_messages.push_back(
             {LogMessageKind::SafetyMarginRelaxed,
              "Relaxed safety margin by " + format_double(relaxed) + " (" +
-               std::to_string(n_relaxation_steps - i) + "/5) to solve the problem"});
+               std::to_string(n_relaxation_steps - i) + "/" + std::to_string(n_relaxation_steps) +
+               ") to solve the problem"});
         }
         break;
       }

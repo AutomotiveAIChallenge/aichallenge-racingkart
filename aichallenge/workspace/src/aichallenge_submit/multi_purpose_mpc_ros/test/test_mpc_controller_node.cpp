@@ -1,5 +1,5 @@
 // Integration test of MpcControllerNode: checks only the wiring (parameters, subscriptions, timer
-// and publisher). The control logic is covered by the unit tests and test_golden_equivalence.
+// and publisher). The control logic is covered by the unit tests.
 // Also the unit tests of is_stale(), the input check of the node.
 
 #include "mpc_controller_node.hpp"
