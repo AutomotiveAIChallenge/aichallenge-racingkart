@@ -143,6 +143,11 @@ MpcSolver::SolveAttempts MpcSolver::solve_with_relaxation(
     attempts.log_messages.push_back(
       {LogMessageKind::QpSolverFailed, "QP solver failed: " + *solver_error});
   }
+  if (attempts.solution.inaccurate) {
+    attempts.log_messages.push_back(
+      {LogMessageKind::QpSolutionInaccurate,
+       "QP solution is used without convergence: " + attempts.solution.status_text});
+  }
   return attempts;
 }
 

@@ -63,6 +63,7 @@ TEST(OsqpSolver, SolvesBoxConstrainedQuadratic)
   const QpSolution actual = solve_qp(problem);
 
   ASSERT_TRUE(actual.has_solution);
+  EXPECT_FALSE(actual.inaccurate);
   ASSERT_EQ(actual.x.size(), 1U);
   EXPECT_NEAR(actual.x[0], expected_x, 1e-3);
 }

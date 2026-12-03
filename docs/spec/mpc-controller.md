@@ -260,6 +260,7 @@ OSQP で解く（毎回作り直し・既定の設定）
      （solve_with_relaxation。前の周期も解けていなければ、         │
        途中で解けても 0 倍まで緩め続ける）                          │
      （OSQP の setup や solve の失敗も、解がないものとして扱う）    │
+     （収束しないまま返った解は、解があるものとして使い WARN を出す）│
                                                                   ▼
                                          最後の解はある？（infeasible でない）
                                            ├─ ある → 曲率を舵角に換算し、前回の舵角から
@@ -298,6 +299,7 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 1. 解けなかった場合（infeasible）、安全マージンを 4/5, 3/5, … , 0 倍に緩めて最大 5 回解き直す。Python 版は、解けても曲率列に 0 が含まれる場合に解き直す（[既知の問題](#既知の問題)）。
 2. 曲率を舵角に換算し、先頭の舵角を前回指令から `steer_rate_max`（ゲイン換算後）× Ts の範囲にクリップする。
 3. 解き直しても解けなかった場合（OSQP のステータスが infeasible。Python 版では `dec.x` が None になり `TypeError` で検出する）は、前回解の次ステップの入力を使う。それを使い切ると速度・舵角 0 を出す。C++ 版は、OSQP の setup や solve が失敗した場合（行列の NaN、l > u など）も同じように扱い、その周期に 1 回 WARN を出す。
+4. OSQP が収束しないまま返した解（ステータスが `solved` 以外で infeasible でもないもの。既定の反復回数の上限 4000 回に達した `solved inaccurate` など）は、解としてそのまま使う。C++ 版は、その周期に WARN を出す（`QpSolution::inaccurate`。[既知の問題](#既知の問題)）。
 
 ## 状態を持つ場所
 
@@ -412,6 +414,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 障害物が地図の端にかかるとき | 地図内の部分だけ描く | `IndexError` で止まる |
 | config の `v2x_obstacle_avoidance` 節 | 常に必須 | 障害物回避が有効なときだけ読む |
 | 古い入力 | odometry と trajectory の stamp が 10 秒より古ければ WARN を出す（制御は続ける） | 確かめない |
+| OSQP が収束しないまま返した解 | 使い、WARN を出す | OSQP のステータスを見ない（何も出さない） |
 
 | 項目 | C++ 版 | Python 版 |
 |---|---|---|
@@ -467,6 +470,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 先頭の舵角変化が QP の外で制限される | `MpcSolver::apply_solution()` / `MPC.get_control()` の `np.clip(delta, ...)` | QP は u_0 と前回指令の差を制約しない。解いた後にクリップするため、予測軌跡と実際の指令が一致しない |
 | 舵角速度の制限を曲率の差にそのまま適用 | `build_qp()`（`constraint_bounds`） / `MPC._init_problem()` の `steering_rate_matrix` | QP の変数は曲率 κ なのに、上下限は舵角速度 × Ts。正しくは Δδ / (L cos²δ) で、舵角がほぼ 0 のときは約 9% 緩く、最大舵角（32°）では約 22% 厳しい |
 | `R[1] = 0` | `config.yaml`、`config_kashiwanoha.yaml` | 曲率にコストがなく、解が一意に定まりにくい |
+| 収束していない解を使う | `solve_qp()` の `has_solution()` / `MPC.get_control()` | OSQP が反復回数の上限（既定の 4000 回）までに収束しないと、ステータスは `solved inaccurate` などになるが、infeasible でなければその解を使う。2 つのコースの地図と trajectory を使った簡単な車両モデルの閉ループ（AWSIM ではない）では、デフォルトのコースで周期の約 56%、kashiwanoha で約 30% が該当した。重みを全体に 1e-6 倍する（最適解は同じ）と走行の軌跡が変わったので、今のチューニングは収束していない解に依存している可能性がある。C++ 版は WARN を出すだけで、挙動は変えていない。Python 版は OSQP のステータスを見ておらず、このとき osqp パッケージが同じ解を返すかは未確認 |
 | V2X の予測時間が短い | `create_v2x_t_samples()` / `MPCController._initialize()` の `_v2x_t_samples` | 予測は 0 〜 N / `control_rate`（0.5 秒）だが、MPC のホライズンは距離ベース（約 12 m）で、20 km/h では約 2 秒先まで見ている |
 | QP を毎周期作り直す | `solve_qp()` / `MPC._init_problem()` | OSQP を毎周期 setup するため、warm start が効かない |
 | 同じ問題でも解が実行ごとにわずかに変わる | `solve_qp()` / `MPC._init_problem()` の `setup(..., verbose=False)` | OSQP を既定の設定で使っており、`adaptive_rho_interval` が 0 なので、ρ を更新する反復の間隔を、反復にかかった時間がセットアップ時間の 0.4 倍を超えたかどうかで決める（PROFILING ありでビルドした OSQP。C++ 版が使う humble の OSQP は PROFILING あり。Python 版の osqp パッケージは未確認）。そのため同じ QP でも計算機の負荷によって解が変わり、テストで解の値を完全一致で比べられない（例：速度指令が 1e-7 程度ずれた）。`adaptive_rho_interval` を固定すれば決まるが、Python 版と設定が変わる |

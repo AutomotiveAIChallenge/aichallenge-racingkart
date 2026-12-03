@@ -49,6 +49,9 @@ struct QpSolution
   // false when the problem is primal or dual infeasible, or when OSQP failed. In that case the
   // Python binding returns None for x.
   bool has_solution{false};
+  // true when x is used although OSQP did not converge to its tolerances (e.g. "solved
+  // inaccurate" after the maximum number of iterations).
+  bool inaccurate{false};
   // true when OSQP failed to set up or to run (e.g. NaN in the problem or l > u). status_text
   // tells which.
   bool failed{false};

@@ -127,6 +127,7 @@ QpSolution solve_qp(const QpProblem & problem)
   solution.status = static_cast<int>(work->info->status_val);
   solution.status_text = work->info->status;
   solution.has_solution = has_solution(work->info->status_val);
+  solution.inaccurate = solution.has_solution && work->info->status_val != OSQP_SOLVED;
   if (solution.has_solution) {
     solution.x.assign(work->solution->x, work->solution->x + data.n);
   }
