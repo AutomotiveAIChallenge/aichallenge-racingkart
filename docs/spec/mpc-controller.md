@@ -270,7 +270,7 @@ OSQP で解く（毎回作り直し・既定の設定）
 
 ## QP の定式化
 
-C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()` で同じ（C++ 版は、周回しない経路の終端で horizon を縮める）。変数と制約の行（A, l, u）の並びは `mpc_qp.hpp` の `build_qp()` のコメントにまとめてある。予測ホライズン N は waypoint 数（距離ベース）。waypoint 間隔は `reference_path.resolution`（0.6 m）なので、N=20 で約 12 m 先まで予測する。
+C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()` で、曲率の変化の上限を除いて同じ（C++ 版は、周回しない経路の終端で horizon を縮める）。変数と制約の行（A, l, u）の並びは `mpc_qp.hpp` の `build_qp()` のコメントにまとめてある。予測ホライズン N は waypoint 数（距離ベース）。waypoint 間隔は `reference_path.resolution`（0.6 m）なので、N=20 で約 12 m 先まで予測する。
 
 ### 変数
 
@@ -442,7 +442,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | パラメータ | config.yaml を yaml-cpp で読む | `*.param.yaml` と schema |
 | トピック名 | Python 版と同じ絶対名 | `~/input/…` と remap |
 | 入力の受け取り | 通常の受信コールバック | polling subscriber（`take()`） |
-| 関数の長さ | QP の組み立ては部分ごとの関数に分けた（`mpc_qp.cpp`、どれも 40 行未満）。`MpcController::run`（56 行）など 40 行を少し超える関数が残る | 40 行未満が目安 |
+| 関数の長さ | QP の組み立ては部分ごとの関数に分けた（`mpc_qp.cpp`、どれも 40 行未満）。`MpcController::run`（57 行）など 40 行を少し超える関数が残る | 40 行未満が目安 |
 | copyright 行 | 書かない | cpplint が要求 |
 
 ## テスト
@@ -452,7 +452,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | テスト | 内容 |
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc_solver` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats` の単体テスト |
-| `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを確かめる。あわせて `is_stale()` の単体テスト |
+| `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを確かめる。範囲外のパラメータが拒否され、値が変わらないことも確かめる。あわせて `is_stale()` の単体テスト |
 
 ### Python 版との等価性（移植時）
 
