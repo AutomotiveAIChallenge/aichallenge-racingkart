@@ -1,6 +1,6 @@
 # MPC コントローラ設計（multi_purpose_mpc_ros）
 
-> 仕様ドキュメント（現仕様の正）。最終確認: 2026-12-02。文書運用方針は [docs/README.md](../README.md) を参照。
+> 仕様ドキュメント（現仕様の正）。最終確認: 2026-12-03。文書運用方針は [docs/README.md](../README.md) を参照。
 
 `multi_purpose_mpc_ros` の内部設計（構成、処理の流れ、QP の定式化、各モジュールの責務、設定、テスト、既知の問題）を記述する。launch での組み込み方やトピック互換性などの統合仕様は [mpc-integration.md](mpc-integration.md) を参照。
 
@@ -47,7 +47,7 @@ multi_purpose_mpc_ros/
 │   ├── mpc_qp.{hpp,cpp}               # QP の組み立て（build_qp、コア）
 │   ├── osqp_solver.{hpp,cpp}          # OSQP C API のラッパー（コア）
 │   ├── reference_path.{hpp,cpp}       # 参照パス・走行可能幅・経路上の車両の位置（コア）
-│   ├── path_constraints.{hpp,cpp}     # 経路制約（障害物ありと、障害物なしの表）（コア）
+│   ├── path_constraints.{hpp,cpp}     # 経路制約（障害物ありと、障害物なし）（コア）
 │   ├── spatial_bicycle_model.{hpp,cpp}  # 空間ベースのバイシクルモデル（コア）
 │   ├── occupancy_grid_map.{hpp,cpp}   # OGM の前処理と障害物の描き込み（コア）
 │   ├── v2x_vehicle_tracker.{hpp,cpp}  # V2X 他車両の速度推定と等速予測（コア）
@@ -157,9 +157,9 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
 
 コア（rclcpp::Node 非依存）: libmulti_purpose_mpc_ros
   MpcController                 1 周期の処理
-  ├─ MpcSolver                  求解・解き直し・前回の解の利用・障害物なしの経路制約表
+  ├─ MpcSolver                  求解・解き直し・前回の解の利用
   │   ├─ mpc_qp                    QP の組み立て（引数だけで決まる関数 build_qp）
-  │   ├─ path_constraints          経路制約（障害物ありと、障害物なしの表）
+  │   ├─ path_constraints          経路制約（障害物ありと、障害物なし）
   │   ├─ spatial_bicycle_model     t2s / s2t / linearize
   │   └─ osqp_solver               OSQP C API の RAII ラッパー
   ├─ ReferencePath              waypoint・走行可能幅・経路上の車両の位置
@@ -182,10 +182,10 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
 | `config_loader` | ノード | config.yaml を読んで `MpcControllerConfig` にする。PGM と地図の yaml を読む | `_load_config()`、`Map.__init__()` の読み込み |
 | `ExecutionStats` | ノード | 制御周期と処理時間を 1000 周期ごとにログに出す | `ExecutionStats` |
 | `MpcController` | コア | 1 周期の処理（参照パスの作り直し、障害物の描き直し、状態の更新、求解、停止時の減速、加速度の計算、ローパス）。指令とマーカーをメッセージとして組み立てる | `MPCController._control()`、`run()` の初期化 |
-| `MpcSolver` | コア | 前回の解から曲率を予測し、経路制約を求めて `build_qp` で QP を作り、OSQP で解く。安全マージンを緩めた解き直し（`solve_with_relaxation`）、曲率から舵角への換算、解けないとき（OSQP の失敗を含む）に前回の解を使う。障害物なしの経路制約表を持つ | `MPC` |
+| `MpcSolver` | コア | 前回の解から曲率を予測し、経路制約を求めて `build_qp` で QP を作り、OSQP で解く。安全マージンを緩めた解き直し（`solve_with_relaxation`）、曲率から舵角への換算、解けないとき（OSQP の失敗を含む）に前回の解を使う | `MPC` |
 | `mpc_qp` | コア | パラメータと 1 回分の入力（horizon、開始 waypoint、初期状態、予測曲率、経路制約）から P, q, A, l, u を組み立てる（`build_qp`、引数だけで決まる） | `MPC._init_problem()` |
 | `ReferencePath` | コア | trajectory の点列から waypoint（位置・方位・曲率）を作り、左右の走行可能幅を地図から測り、最寄りの trajectory 点の速度を割り当てる。車両の最寄り waypoint と走行距離を求める（`VehicleState`、`locate_on_path`、`find_current_waypoint`） | `ReferencePath`、`_assign_velocity_from_trajectory()`、`BicycleModel` の最寄り waypoint の計算 |
-| `path_constraints` | コア | 障害物を描いた地図で、各 waypoint の空き区間を探し、つながる組み合わせを選び、境界を平滑化する（`update_path_constraints`）。障害物なしの経路制約表を作る（`create_simple_path_constraints`） | `ReferencePath.update_path_constraints()`、`update_simple_path_constraints()` |
+| `path_constraints` | コア | 障害物を描いた地図で、各 waypoint の空き区間を探し、つながる組み合わせを選び、境界を平滑化する（`update_path_constraints`）。障害物なしの経路制約を waypoint の幅から求める（`simple_path_bounds`） | `ReferencePath.update_path_constraints()`、`update_simple_path_constraints()` |
 | `spatial_bicycle_model` | コア | 地図座標と経路基準の状態の変換、線形化、安全マージン（純関数） | `BicycleModel` |
 | `OccupancyGridMap` | コア | PGM の画素の 2 値化と小さな穴埋め、座標変換、円形障害物の描き込みとリセット | `Map` |
 | `V2xVehicleTracker` | コア | 車両ごとの直近 2 サンプルから速度を推定し、等速で予測する。警告は戻り値で返す | `V2XVehicleTracker` |
@@ -222,7 +222,7 @@ timer（40 Hz）
 | # | 処理 | 場所 |
 |---|---|---|
 | 1 | 前回からの時間 dt を計算し、周期数を 1 増やす | `MpcController::run` |
-| 2 | 100 周期ごとに、最新の trajectory から参照パスを作り直す。障害物ありなら先に地図をリセットし、障害物のない地図で幅を測る。障害物なしなら経路制約表を作り直す | `rebuild_reference_path` → `ReferencePath::create`、`MpcSolver::update_simple_path_constraints` |
+| 2 | 100 周期ごとに、最新の trajectory から参照パスを作り直す。障害物ありなら先に地図をリセットし、障害物のない地図で幅を測る | `rebuild_reference_path` → `ReferencePath::create` |
 | 3 | V2X が更新されていれば、地図をリセットし、参照パスの近く（`max_width / 2 + vehicle_radius + 0.5` m 以内）の予測位置だけを円として描く | `redraw_obstacles` → `OccupancyGridMap::add_obstacles` |
 | 4 | odometry から位置と向きを取り出し、最寄り waypoint までの走行距離 s を更新する | `set_vehicle_pose` → `locate_on_path` |
 | 5 | MPC を解いて速度と舵角を得る（次節） | `MpcSolver::solve` |
@@ -244,8 +244,8 @@ horizon は wp_id_offset だけ先の waypoint から始める（1 周期に 1 �
   ▼
 compute_path_bounds(安全マージン)
   ├─ 障害物あり → update_path_constraints（空き区間を探して選び、平滑化）
-  └─ 障害物なし → 経路制約表の行を使う（マージンを緩めるときは行のコピーを緩め、表は書き換えない）
-                  周回しない経路の終端では最後の行を使い、horizon の長さに切り詰める
+  └─ 障害物なし → simple_path_bounds（horizon の各 waypoint の幅から安全マージンを引く。
+                  幅が足りない waypoint は上下とも 0。周回しない経路の終端より先は最後の waypoint を使う）
   │
   ▼
 build_qp（mpc_qp。引数だけで決まる）
@@ -301,14 +301,13 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 
 ## 状態を持つ場所
 
-C++ 版は、Python 版がオブジェクトの中で書き換えている状態をほぼ同じように持っている。障害物ありの経路制約（waypoint ごとの `ub_sm` / `lb_sm`）は、C++ 版では周期をまたいで持たない。
+C++ 版は、Python 版がオブジェクトの中で書き換えている状態をほぼ同じように持っている。経路制約（障害物ありの waypoint ごとの `ub_sm` / `lb_sm`、障害物なしの経路制約表）は、C++ 版では周期をまたいで持たず、毎回計算する。
 
 | 状態 | 持つ場所（C++） | 書き換えるところ | 備考 |
 |---|---|---|---|
 | 周期数、前回の時刻、前回の加速度と指令 | `MpcController` | `run()` | 参照パスの作り直し、マーカーの間隔、停止時の減速、ローパスに使う |
 | 車両の状態（pose, s） | `VehicleState`（`MpcController` が持つ） | `set_vehicle_pose` | horizon の起点（現在の waypoint + wp_id_offset）と経路基準の状態（e_y, e_ψ）は、`solve()` の中で毎回計算し、持たない |
 | 前回の解（入力列）、前回の舵角、失敗回数、予測軌跡 | `MpcSolver` | `apply_solution`、`apply_previous_control` | 解けなくても予測軌跡は前回のものが残り、publish される |
-| 障害物なしの経路制約表 | `MpcSolver` | `update_simple_path_constraints` | 参照パスを作り直すときだけ書き換える。マージンを緩めるときは行のコピーを緩める（Python 版は表の行がその場で書き換わる） |
 | 障害物を描いた地図 | `OccupancyGridMap` | `add_obstacles`、`reset` | 地図の端の扱いは [Python 版との違い](#python-版との違い) を参照 |
 | V2X の直近サンプルと速度、予測した障害物 | `V2xVehicleTracker`、`MpcController` | `update_v2x` | 次の周期の最初に地図へ描かれる |
 
@@ -420,9 +419,9 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 解き直しの条件 | 解がない（infeasible）とき | 解がないときと、解けても曲率に 0 があるとき |
 | 実行中の `v_max` の変更 | m/s に換算して速度の上限だけに使う | 停止後の減速の上限に km/h のまま入り、全 waypoint の参照速度を `v_max` で上書きする（次の参照パスの作り直しまで） |
 | 実行中の `steering_tire_angle_gain_var` の変更 | 出力の舵角に掛ける値と、MPC の舵角速度の上限（`steer_rate_max` / gain）の両方を変える | 出力の舵角に掛ける値だけを変え、MPC の舵角速度の上限は作ったときの gain のまま |
-| 周回しない経路の終端 | horizon を縮めて解き、経路制約表の最後の行を使う | 経路制約表の行と horizon の長さが合わず `ValueError` で止まる |
+| 周回しない経路の終端 | horizon を縮めて解き、終端より先の経路制約は最後の waypoint の幅を使う | 経路制約表の行と horizon の長さが合わず `ValueError` で止まる |
 | 障害物ありの経路制約 | その周期の地図だけから決める | 前の周期の値が上限になり、狭まる一方 |
-| 障害物なしの経路制約表 | マージンを緩めるときは行のコピーを緩める | 表の行がその場で書き換わり、緩めた分が積み重なる |
+| 障害物なしの経路制約 | 表を持たず、解くたびに waypoint の幅と（緩めた）安全マージンから求める。緩めても道路の端を超えない | 事前計算した表の行がその場で書き換わり、緩めた分が積み重なる。表の行は waypoint 数 − 1 で折り返すので、周回のつなぎ目の後は動力学の waypoint と 1 個ずれる |
 | マーカーの frame_id | trajectory の frame_id（今は `"map"`） | `"map"` 固定 |
 | `control_rate` が 4 Hz 未満の予測マーカー | 毎周期作る | `ZeroDivisionError` で止まる（`control_rate // 4` が 0） |
 | コアを作る前のパラメータ変更 | config に反映し、コアを作るときに使う | 捨てる（WARN を出し、`successful` は true） |
@@ -464,7 +463,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 問題 | 該当箇所（C++ / Python） | 内容 |
 |---|---|---|
 | 解けなくなると止まったまま回復しない | `MpcSolver::apply_previous_control()` / `MPC.get_control()` | 解き直しても解けないときは前回の解の続きを使い、それを使い切ると速度・舵角 0 を出す。走行可能な範囲の外に出て止まると、そのまま解けず回復しない |
-| kashiwanoha で初期位置・向きが AWSIM とずれていると走り出せない | `MpcSolver::compute_path_bounds()` / `ReferencePath.update_path_constraints()` | 経路制約は、安全マージンを 0 まで緩めても、道路の端（障害物回避では地図から測った端、障害物なしでは表の幅）より外に広がらない。道路の端に寄ると解けなくなり、上の「止まったまま回復しない」になる（下に詳細）。Python 版の障害物なしは、表の行がその場で広がるため戻れる |
+| kashiwanoha で初期位置・向きが AWSIM とずれていると走り出せない | `MpcSolver::compute_path_bounds()` / `ReferencePath.update_path_constraints()` | 経路制約は、安全マージンを 0 まで緩めても、道路の端（障害物回避では地図から測った端、障害物なしでは waypoint の幅）より外に広がらない。道路の端に寄ると解けなくなり、上の「止まったまま回復しない」になる（下に詳細）。Python 版の障害物なしは、表の行がその場で広がるため戻れる |
 | 先頭の舵角変化が QP の外で制限される | `MpcSolver::apply_solution()` / `MPC.get_control()` の `np.clip(delta, ...)` | QP は u_0 と前回指令の差を制約しない。解いた後にクリップするため、予測軌跡と実際の指令が一致しない |
 | 舵角速度の制限を曲率の差にそのまま適用 | `build_qp()`（`constraint_bounds`） / `MPC._init_problem()` の `steering_rate_matrix` | QP の変数は曲率 κ なのに、上下限は舵角速度 × Ts。正しくは Δδ / (L cos²δ) で、舵角がほぼ 0 のときは約 9% 緩く、最大舵角（32°）では約 22% 厳しい |
 | `R[1] = 0` | `config.yaml`、`config_kashiwanoha.yaml` | 曲率にコストがなく、解が一意に定まりにくい |
@@ -473,7 +472,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 同じ問題でも解が実行ごとにわずかに変わる | `solve_qp()` / `MPC._init_problem()` の `setup(..., verbose=False)` | OSQP を既定の設定で使っており、`adaptive_rho_interval` が 0 なので、ρ を更新する反復の間隔を、反復にかかった時間がセットアップ時間の 0.4 倍を超えたかどうかで決める（PROFILING ありでビルドした OSQP。C++ 版が使う humble の OSQP は PROFILING あり。Python 版の osqp パッケージは未確認）。そのため同じ QP でも計算機の負荷によって解が変わり、テストで解の値を完全一致で比べられない（例：速度指令が 1e-7 程度ずれた）。`adaptive_rho_interval` を固定すれば決まるが、Python 版と設定が変わる |
 | 最寄り waypoint の全探索 | `find_closest_waypoint()` / `BicycleModel.get_closest_waypoint()` | 毎周期、全 waypoint との距離を計算している |
 
-kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha の地図・config・trajectory を使った一時的なテスト（簡単な車両モデルの閉ループ）で原因を確かめた。初期位置の向きは `imu_gnss_poser` がレースラインの向き（スタート地点で −110.8°）から決めるが、AWSIM の車の向きはこれと違っていた（止まった時点の向きから約 −155° と推定）。EKF が実際の向きに収束するまでの間に車が道路の右端へ寄り、マージンを 0 まで緩めても解けなくなって止まった。kashiwanoha の道幅は約 3.0〜3.1 m で、安全マージン 1.63 m では 378 個の waypoint のうち 272 個で上下が逆になるため、普段から毎周期マージンを緩めて解いており（4/5 で残る幅は約 0.44 m）、余裕がない。障害物なしのモードも、経路制約表の行のコピーを緩めるように直した後は同じように止まる（直す前は、表の行がその場で広がり続けるため経路に戻れていた）。RViz の 2D Pose Estimate で AWSIM と同じ位置・向きに合わせると、障害物回避のオン・オフどちらでも走った。Python 版の障害物回避も同じ経過で止まるかは未確認（AWSIM で走り出せないことは確認済み）。
+kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha の地図・config・trajectory を使った一時的なテスト（簡単な車両モデルの閉ループ）で原因を確かめた。初期位置の向きは `imu_gnss_poser` がレースラインの向き（スタート地点で −110.8°）から決めるが、AWSIM の車の向きはこれと違っていた（止まった時点の向きから約 −155° と推定）。EKF が実際の向きに収束するまでの間に車が道路の右端へ寄り、マージンを 0 まで緩めても解けなくなって止まった。kashiwanoha の道幅は約 3.0〜3.1 m で、安全マージン 1.63 m では 378 個の waypoint のうち 272 個で上下が逆になるため、普段から毎周期マージンを緩めて解いており（4/5 で残る幅は約 0.44 m）、余裕がない。障害物なしのモードも、経路制約表の行のコピーを緩めるように直した時点では同じように止まった（直す前は、表の行がその場で広がり続けるため経路に戻れていた）。RViz の 2D Pose Estimate で AWSIM と同じ位置・向きに合わせると、障害物回避のオン・オフどちらでも走った。その後、障害物なしの経路制約を解くたびに waypoint の幅から求めるように変えた（緩めた経路制約が道路の端を超えなくなり、上下が逆になる waypoint では行のコピーを緩めたときより狭くなる）。この変更後の走行は、kashiwanoha の地図と trajectory を使った簡単な車両モデルの閉ループで解けない周期がないことだけ確かめており、AWSIM では未確認。Python 版の障害物回避も同じ経過で止まるかは未確認（AWSIM で走り出せないことは確認済み）。
 
 ### C++ 版で直したもの（Python 版には残る）
 
@@ -483,8 +482,8 @@ kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha
 | 曲率 0 を失敗とみなす | `MPC.get_control()` の `np.all(use_control_signals)` | 曲率 0 も正しい解なのに、解き直しと安全マージン緩和が走る | OSQP のステータスだけで判定する |
 | `v_max` パラメータ変更時の単位不整合 | `param_cb` の `mpc_cfg.v_max = param.value` | 停止後の減速の上限に km/h のまま代入される。また全 waypoint の参照速度を `v_max` で上書きする（次の参照パス再構築で trajectory の速度に戻る） | m/s に換算し、参照速度は上書きしない |
 | 障害物ありの経路制約が狭まる一方 | `ReferencePath.update_path_constraints()` の `wp.ub_sm` / `wp.lb_sm` | 前回の `ub_sm` / `lb_sm` が次の周期の上限になり、V2X の更新か参照パスの再構築で `reset_dynamic_constraints()` されるまで広がらない | その周期の地図だけから決める |
-| 周回しない経路の終端で止まる | `MPC._init_problem()` の `xmin_dyn[self.nx::self.nx] = lb` | `circular: false` で残りの waypoint が N より少なくなると、経路制約表の行（長さ N）と horizon の長さが合わず `ValueError` になる。また経路制約表の行の番号が表の先頭に戻る | 行を horizon の長さに切り詰め、最後の行で止める |
-| 経路制約表がその場で書き換わる | `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（numpy の view）が書き換わり元に戻らない。同じ行を使う間、緩めた分が積み重なって境界が広がり、道路の幅を超えることもある | 行のコピーを緩め、表は全マージンのまま残す。kashiwanoha では初期位置・向きを AWSIM に合わせる必要がある（上の既知の問題） |
+| 周回しない経路の終端で止まる | `MPC._init_problem()` の `xmin_dyn[self.nx::self.nx] = lb` | `circular: false` で残りの waypoint が N より少なくなると、経路制約表の行（長さ N）と horizon の長さが合わず `ValueError` になる。また経路制約表の行の番号が表の先頭に戻る | horizon を縮め、終端より先の経路制約は最後の waypoint の幅を使う |
+| 経路制約表がその場で書き換わる | `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（numpy の view）が書き換わり元に戻らない。同じ行を使う間、緩めた分が積み重なって境界が広がり、道路の幅を超えることもある | 表を持たず、解くたびに waypoint の幅と緩めた安全マージンから求める（幅が足りなければ上下とも 0）。緩めても道路の端を超えない。kashiwanoha では初期位置・向きを AWSIM に合わせる必要がある（上の既知の問題） |
 | 地図の端の障害物で止まる | `Map.add_obstacles()` | 障害物を描く正方形が地図の端にかかると numpy のスライスと mask の形が合わず `IndexError` になる | 移植時から、地図内の部分だけ描く |
 
 ### Python 版だけのもの

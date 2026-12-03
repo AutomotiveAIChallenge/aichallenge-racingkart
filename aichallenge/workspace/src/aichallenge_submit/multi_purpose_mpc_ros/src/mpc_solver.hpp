@@ -83,16 +83,6 @@ class MpcSolver
 public:
   explicit MpcSolver(const MpcSolverParams & params);
 
-  // Precomputes the table of the bounds without obstacles for the path. Call it whenever the
-  // reference path is built, before solve() (not used with obstacle avoidance).
-  void update_simple_path_constraints(const ReferencePath & path);
-  // Row of the table of the bounds without obstacles.
-  const PathBounds & simple_path_constraints(int row) const;
-  int simple_path_constraints_rows() const
-  {
-    return static_cast<int>(simple_path_constraints_.size());
-  }
-
   // Computes the control for the current vehicle state.
   MpcSolverResult solve(
     const ReferencePath & path, const OccupancyGridMap & map, const VehicleState & state);
@@ -121,7 +111,6 @@ private:
   SolverCommand apply_previous_control();
 
   MpcSolverParams params_;
-  std::vector<PathBounds> simple_path_constraints_;
   std::vector<double> current_control_;  // [v_0, delta_0, v_1, delta_1, ...]
   double previous_steering_{0.0};
   int infeasibility_counter_{0};

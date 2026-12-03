@@ -4,7 +4,6 @@
 #include <cmath>
 #include <optional>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,20 +27,6 @@ MpcSolver::MpcSolver(const MpcSolverParams & params)
 {
 }
 
-void MpcSolver::update_simple_path_constraints(const ReferencePath & path)
-{
-  simple_path_constraints_ =
-    create_simple_path_constraints(path, params_.horizon, safety_margin(params_.vehicle_width));
-}
-
-const PathBounds & MpcSolver::simple_path_constraints(const int row) const
-{
-  if (simple_path_constraints_.empty()) {
-    throw std::logic_error("simple path constraints are not computed");
-  }
-  return simple_path_constraints_.at(static_cast<std::size_t>(row));
-}
-
 PathConstraintsResult MpcSolver::compute_path_bounds(
   const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
   const int horizon, const double margin) const
@@ -50,37 +35,7 @@ PathConstraintsResult MpcSolver::compute_path_bounds(
     return update_path_constraints(
       path, map, start.wp_id + 1, start.pose, horizon, params_.vehicle_width, margin);
   }
-
-  // The row of the waypoint after the first one of the horizon. An open path stays at its last
-  // row instead of going back to the start.
-  const int rows = simple_path_constraints_rows();
-  if (rows == 0) {
-    throw std::logic_error("simple path constraints are not computed");
-  }
-  const int ref_wp_id =
-    path.circular() ? positive_mod(start.wp_id + 1, rows) : std::min(start.wp_id + 1, rows - 1);
-  // Relax a copy of the row so that the table keeps the bounds with the full margin. (The Python
-  // implementation relaxes a numpy view of the table in place, so the relaxed bounds stay and
-  // add up while the same row is used.)
-  PathBounds row = simple_path_constraints_[static_cast<std::size_t>(ref_wp_id)];
-  const double model_margin = safety_margin(params_.vehicle_width);
-  if (model_margin != margin) {
-    const double diff = margin - model_margin;
-    for (std::size_t i = 0; i < row.ub.size(); ++i) {
-      row.ub[i] -= diff;
-      row.lb[i] += diff;
-    }
-    for (std::size_t i = 0; i < row.ub.size(); ++i) {
-      if (row.ub[i] < row.lb[i]) {
-        row.ub[i] = 0.0;
-        row.lb[i] = 0.0;
-      }
-    }
-  }
-  // The row has N steps; the horizon is shorter near the end of an open path.
-  row.ub.resize(static_cast<std::size_t>(horizon));
-  row.lb.resize(static_cast<std::size_t>(horizon));
-  return {std::move(row), {}};
+  return {simple_path_bounds(path, start.wp_id + 1, horizon, margin), {}};
 }
 
 std::vector<double> MpcSolver::predict_kappa(const int horizon) const

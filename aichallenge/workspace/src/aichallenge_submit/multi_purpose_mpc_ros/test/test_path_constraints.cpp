@@ -20,7 +20,6 @@ using test::make_straight_path_params;
 using test::path_end_x;
 using test::path_start_x;
 using test::path_y;
-using test::straight_path_size;
 using test::waypoint_x;
 
 // Inputs shared by the tests: the bounds are computed for waypoint 4 (x = 5.0) of the straight
@@ -212,13 +211,11 @@ TEST(PathConstraints, SimplePathConstraintsSubtractSafetyMargin)
   const double expected_ub = 1.1;
   const double expected_lb = -1.1;
 
-  const std::vector<PathBounds> table = create_simple_path_constraints(*path, horizon, margin);
+  const PathBounds actual = simple_path_bounds(*path, 0, horizon, margin);
 
-  ASSERT_EQ(static_cast<int>(table.size()), straight_path_size - 1);
-  const PathBounds & first_row = table[0];
-  ASSERT_EQ(first_row.ub.size(), static_cast<std::size_t>(horizon));
-  EXPECT_NEAR(first_row.ub[0], expected_ub, 1e-9);
-  EXPECT_NEAR(first_row.lb[0], expected_lb, 1e-9);
+  ASSERT_EQ(actual.ub.size(), static_cast<std::size_t>(horizon));
+  EXPECT_NEAR(actual.ub[0], expected_ub, 1e-9);
+  EXPECT_NEAR(actual.lb[0], expected_lb, 1e-9);
 }
 
 TEST(PathConstraints, SimplePathConstraintsAreZeroWhenMarginIsWiderThanPath)
@@ -229,12 +226,10 @@ TEST(PathConstraints, SimplePathConstraintsAreZeroWhenMarginIsWiderThanPath)
   const int horizon = 3;
   const double margin_wider_than_path = 3.0;
 
-  const std::vector<PathBounds> table =
-    create_simple_path_constraints(*path, horizon, margin_wider_than_path);
+  const PathBounds actual = simple_path_bounds(*path, 0, horizon, margin_wider_than_path);
 
-  const PathBounds & first_row = table[0];
-  EXPECT_DOUBLE_EQ(first_row.ub[0], 0.0);
-  EXPECT_DOUBLE_EQ(first_row.lb[0], 0.0);
+  EXPECT_DOUBLE_EQ(actual.ub[0], 0.0);
+  EXPECT_DOUBLE_EQ(actual.lb[0], 0.0);
 }
 
 }  // namespace

@@ -166,9 +166,6 @@ MpcController::MpcController(
   decel_v_max_(kmh_to_m_per_sec(config.v_max_kmh)),
   last_t_(stamp)
 {
-  if (!config_.use_obstacle_avoidance) {
-    solver_.update_simple_path_constraints(path_);
-  }
 }
 
 ControlResult MpcController::run(
@@ -246,9 +243,6 @@ PathRebuildResult MpcController::rebuild_reference_path(
                "failed to rebuild the reference path from the trajectory"}};
   }
   path_ = std::move(*path);
-  if (!config_.use_obstacle_avoidance) {
-    solver_.update_simple_path_constraints(path_);
-  }
   frame_id_ = trajectory.header.frame_id;
   set_vehicle_pose(state_.pose);
   return {true, std::nullopt};

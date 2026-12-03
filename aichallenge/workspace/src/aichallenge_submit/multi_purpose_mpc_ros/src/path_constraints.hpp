@@ -1,8 +1,8 @@
 #ifndef PATH_CONSTRAINTS_HPP_
 #define PATH_CONSTRAINTS_HPP_
 
-// Bounds of e_y over the horizon (core): from the map with obstacles each cycle, or from the
-// table without obstacles that MpcSolver keeps.
+// Bounds of e_y over the horizon (core): from the map with obstacles, or from the drivable width
+// of the waypoints without obstacles.
 
 #include "geometry.hpp"
 #include "log_message.hpp"
@@ -34,11 +34,11 @@ PathConstraintsResult update_path_constraints(
   const ReferencePath & path, const OccupancyGridMap & map, int wp_id, const Pose2d & pose,
   int horizon, double model_width, double safety_margin);
 
-// ReferencePath.update_simple_path_constraints in Python: bounds without obstacles for every
-// (waypoint, horizon step), the drivable width minus the safety margin (both 0 when the margin
-// is wider). Row i is the horizon starting at waypoint i; there are size() - 1 rows.
-std::vector<PathBounds> create_simple_path_constraints(
-  const ReferencePath & path, int horizon, double safety_margin);
+// Bounds without obstacles for the horizon starting at wp_id: the drivable width of each waypoint
+// minus the safety margin (both 0 when the margin is wider than the path).
+// (ReferencePath.update_simple_path_constraints in Python precomputes them for every waypoint.)
+PathBounds simple_path_bounds(
+  const ReferencePath & path, int wp_id, int horizon, double safety_margin);
 
 }  // namespace multi_purpose_mpc_ros
 

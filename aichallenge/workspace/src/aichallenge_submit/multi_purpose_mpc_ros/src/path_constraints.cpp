@@ -373,25 +373,22 @@ PathConstraintsResult update_path_constraints(
     .build();
 }
 
-std::vector<PathBounds> create_simple_path_constraints(
-  const ReferencePath & path, const int horizon, const double safety_margin)
+PathBounds simple_path_bounds(
+  const ReferencePath & path, const int wp_id, const int horizon, const double safety_margin)
 {
-  std::vector<PathBounds> table(static_cast<std::size_t>(path.size() - 1));
-  for (int wp_id = 0; wp_id < path.size() - 1; ++wp_id) {
-    PathBounds & row = table[static_cast<std::size_t>(wp_id)];
-    for (int n = 0; n < horizon; ++n) {
-      const Waypoint & wp = path.get_waypoint(wp_id + n);
-      double ub_sm = wp.ub - safety_margin;
-      double lb_sm = wp.lb + safety_margin;
-      if (ub_sm < lb_sm) {
-        ub_sm = 0.0;
-        lb_sm = 0.0;
-      }
-      row.ub.push_back(ub_sm);
-      row.lb.push_back(lb_sm);
+  PathBounds bounds;
+  for (int n = 0; n < horizon; ++n) {
+    const Waypoint & wp = path.get_waypoint(wp_id + n);
+    double ub_sm = wp.ub - safety_margin;
+    double lb_sm = wp.lb + safety_margin;
+    if (ub_sm < lb_sm) {
+      ub_sm = 0.0;
+      lb_sm = 0.0;
     }
+    bounds.ub.push_back(ub_sm);
+    bounds.lb.push_back(lb_sm);
   }
-  return table;
+  return bounds;
 }
 
 }  // namespace multi_purpose_mpc_ros
