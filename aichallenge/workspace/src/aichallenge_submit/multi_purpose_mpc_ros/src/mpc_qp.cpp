@@ -26,12 +26,14 @@ void check_input_sizes(const QpInputs & inputs)
 }
 
 // Linearized dynamics along the path: the entries of A for x_{n+1} = A x_n + B u_n, the constant
-// terms uq of the equality constraints and the reference inputs ur.
+// terms uq of the equality constraints, the reference inputs ur and the time to travel each step
+// at the reference velocity (infinite where the reference velocity is 0).
 struct Dynamics
 {
   std::vector<MatrixEntry> a_entries;
   std::vector<double> uq;
   std::vector<double> ur;
+  std::vector<double> step_time;  // [s]
 };
 
 Dynamics linearize_along_path(
@@ -63,6 +65,7 @@ Dynamics linearize_along_path(
     }
     dynamics.ur[static_cast<std::size_t>(n * n_inputs)] = v_ref;
     dynamics.ur[static_cast<std::size_t>(n * n_inputs + 1)] = kappa_ref;
+    dynamics.step_time.push_back(v_ref == 0.0 ? inf : delta_s / v_ref);
   }
   return dynamics;
 }
@@ -143,7 +146,7 @@ struct ConstraintBounds
 // l and u in the order of the rows of A (layout in mpc_qp.hpp): [-x0, uq] for the dynamics
 // (equalities), the state and input bounds and the steering rate.
 ConstraintBounds constraint_bounds(
-  const QpParams & params, const QpInputs & inputs, const std::vector<double> & uq,
+  const QpParams & params, const QpInputs & inputs, const Dynamics & dynamics,
   const StateBounds & states)
 {
   ConstraintBounds bounds;
@@ -152,7 +155,7 @@ ConstraintBounds constraint_bounds(
   for (const double v : x0) {
     bounds.l.push_back(-v);
   }
-  bounds.l.insert(bounds.l.end(), uq.begin(), uq.end());
+  bounds.l.insert(bounds.l.end(), dynamics.uq.begin(), dynamics.uq.end());
   bounds.u = bounds.l;
   bounds.l.insert(bounds.l.end(), states.xmin.begin(), states.xmin.end());
   bounds.u.insert(bounds.u.end(), states.xmax.begin(), states.xmax.end());
@@ -162,8 +165,12 @@ ConstraintBounds constraint_bounds(
   }
   const std::vector<double> umax = input_upper_bounds(params, inputs);
   bounds.u.insert(bounds.u.end(), umax.begin(), umax.end());
-  const double max_delta_change = params.max_steering_rate * params.ts;
   for (int i = 0; i < inputs.horizon - 1; ++i) {
+    // The steering can change by the rate limit times the time of the step from i to i + 1.
+    // There is no limit where the step takes no finite time.
+    const double step_time = dynamics.step_time[static_cast<std::size_t>(i)];
+    const double max_delta_change =
+      std::isfinite(step_time) ? params.max_steering_rate * step_time : inf;
     bounds.l.push_back(-max_delta_change);
     bounds.u.push_back(max_delta_change);
   }
@@ -215,7 +222,7 @@ QpProblem build_qp(
   check_input_sizes(inputs);
   Dynamics dynamics = linearize_along_path(path, params, inputs);
   const StateBounds states = state_bounds(inputs);
-  ConstraintBounds bounds = constraint_bounds(params, inputs, dynamics.uq, states);
+  ConstraintBounds bounds = constraint_bounds(params, inputs, dynamics, states);
   Cost cost = make_cost(params, inputs.horizon, states.xr, dynamics.ur);
 
   QpProblem problem;

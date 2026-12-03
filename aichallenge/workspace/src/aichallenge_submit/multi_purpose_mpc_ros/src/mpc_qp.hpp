@@ -25,7 +25,6 @@ struct QpParams
   double kappa_max{0.0};              // tan(delta_max) / wheel_base [1/m]
   double ay_max{0.0};                 // lateral acceleration limit [m/s^2]
   double max_steering_rate{0.0};      // [rad/s], already divided by the steering gain
-  double ts{0.0};                     // control period [s]
   // Limit the speed of each step by the largest predicted curvature of the later steps.
   bool use_max_kappa_pred{true};
 };
@@ -52,7 +51,8 @@ struct QpInputs
 //   dynamics         3 (N + 1)  -x_0 = -x0 and x_{n+1} = A_n x_n + B_n u_n - uq_n (l = u)
 //   state bounds     3 (N + 1)  e_y_0 = initial e_y, path bounds for e_y_1 ... e_y_N
 //   input bounds     2 N        0 <= v_n <= speed limit, -kappa_max <= kappa_n <= kappa_max
-//   steering rate    N - 1      |kappa_{n+1} - kappa_n| <= max_steering_rate * ts
+//   steering rate    N - 1      |kappa_{n+1} - kappa_n| <= max_steering_rate * (time of step n),
+//                               the time to travel the step at the reference velocity
 // Builds the QP of the spatial LTV MPC from the arguments only. Throws std::logic_error when the
 // path bounds do not have inputs.horizon steps or kappa_pred has fewer values.
 QpProblem build_qp(const ReferencePath & path, const QpParams & params, const QpInputs & inputs);

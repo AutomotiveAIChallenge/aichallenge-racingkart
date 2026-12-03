@@ -43,7 +43,7 @@ MpcSolverParams create_solver_params(const MpcControllerConfig & config)
   params.qp.use_max_kappa_pred = config.use_max_kappa_pred;
   params.wheel_base = config.wheel_base;
   params.vehicle_width = config.vehicle_width;
-  params.qp.ts = 1.0 / config.control_rate;
+  params.ts = 1.0 / config.control_rate;
   return params;
 }
 

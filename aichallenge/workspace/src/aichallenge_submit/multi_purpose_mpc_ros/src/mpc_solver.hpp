@@ -27,6 +27,7 @@ struct MpcSolverParams
   bool use_obstacle_avoidance{false};
   double wheel_base{0.0};     // [m]
   double vehicle_width{0.0};  // [m]
+  double ts{0.0};             // control period [s]
 };
 
 struct MpcSolverResult

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -20,7 +21,6 @@ constexpr int horizon = 5;
 constexpr double v_max = 10.0;
 constexpr double ay_max = 6.5;
 constexpr double max_steering_rate = 0.2;
-constexpr double ts = 0.025;
 constexpr double q_e_y = 3000000.0;
 constexpr double qn_e_y = 1000000.0;
 // Path bounds of e_y for every step.
@@ -44,7 +44,6 @@ QpParams make_params()
   p.ay_max = ay_max;
   p.max_steering_rate = max_steering_rate;
   p.use_max_kappa_pred = false;
-  p.ts = ts;
   return p;
 }
 
@@ -127,9 +126,23 @@ TEST_F(BuildQpTest, MaxKappaPredUsesLargestCurvatureOfLaterSteps)
   EXPECT_DOUBLE_EQ(actual.u[input_bounds_begin + n_inputs * 4], v_max);
 }
 
-TEST_F(BuildQpTest, SteeringRateBoundsAreMaxSteeringRateTimesTs)
+TEST_F(BuildQpTest, SteeringRateIsNotLimitedWhereReferenceVelocityIsZero)
 {
-  const double expected = max_steering_rate * ts;
+  // A step takes no finite time at the reference velocity 0.
+  const ReferencePath stopped_path = *make_straight_path(map_, 0.0, 0.0);
+
+  const QpProblem actual = build_qp(stopped_path, make_params(), make_inputs());
+
+  for (int i = 0; i < horizon - 1; ++i) {
+    EXPECT_EQ(actual.l[rate_bounds_begin + i], -std::numeric_limits<double>::infinity());
+    EXPECT_EQ(actual.u[rate_bounds_begin + i], std::numeric_limits<double>::infinity());
+  }
+}
+
+TEST_F(BuildQpTest, SteeringRateBoundsAreMaxSteeringRateTimesStepTime)
+{
+  // The waypoints are 0.5 m apart and the reference velocity is 1 m/s: 0.5 s for each step.
+  const double expected = max_steering_rate * 0.5;
 
   const QpProblem actual = build_qp(*path_, make_params(), make_inputs());
 

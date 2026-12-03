@@ -52,7 +52,7 @@ MpcSolverParams make_params()
   p.qp.use_max_kappa_pred = true;
   p.wheel_base = 1.087;
   p.vehicle_width = vehicle_width;
-  p.qp.ts = ts;
+  p.ts = ts;
   return p;
 }
 

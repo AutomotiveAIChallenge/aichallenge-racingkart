@@ -287,7 +287,7 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 - e_y の上下限：経路制約 lb_n ≤ e_y,n ≤ ub_n（n ≥ 1）。e_ψ, t は制約なし。
 - 速度：0 ≤ v_n ≤ min(`v_max`, √(`ay_max` / |κ_pred|))。κ_pred は前回解の曲率列を1つずらしたもの。`use_max_kappa_pred: true` なら n 以降の最大 |κ_pred| を使う。
 - 曲率：|κ_n| ≤ tan(`delta_max_deg`) / L
-- 曲率の変化：|κ_{n+1} − κ_n| ≤ `steer_rate_max` / `steering_tire_angle_gain_var` × Ts（n = 0..N−2）
+- 曲率の変化：|κ_{n+1} − κ_n| ≤ `steer_rate_max` / `steering_tire_angle_gain_var` × Δt_n（n = 0..N−2）。Δt_n = Δs_n / v_ref,n は、ステップ n を参照速度で進むのにかかる時間。v_ref,n = 0 のステップは制限しない。Python 版は Δt_n の代わりに制御周期 Ts を使う（[Python 版との違い](#python-版との違い)）。
 
 ### コスト
 
@@ -424,6 +424,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 実行中の `steering_tire_angle_gain_var` の変更 | 出力の舵角に掛ける値と、MPC の舵角速度の上限（`steer_rate_max` / gain）の両方を変える | 出力の舵角に掛ける値だけを変え、MPC の舵角速度の上限は作ったときの gain のまま |
 | 周回しない経路の終端 | horizon を縮めて解き、終端より先の経路制約は最後の waypoint の幅を使う | 経路制約表の行と horizon の長さが合わず `ValueError` で止まる |
 | 周回経路（`circular: true`）の waypoint | 重複のない 1 周分。最後の点から最初の点への区間も補間し（trajectory の最後の点が最初の点と同じなら、その 1 点は捨てる）、移動平均と曲率の前後の点を周回で取る。先頭の waypoint にも曲率が入る | 先頭の `3 × smoothing_distance` 点を末尾に足してから補間・平滑化するので、末尾の waypoint が先頭の waypoint と重なる。先頭の waypoint の曲率は 0 |
+| QP の曲率の変化の上限 | 舵角速度の上限 × ステップの所要時間（Δs / v_ref） | 舵角速度の上限 × 制御周期 Ts（1/40 s）。ステップは時間ではなく waypoint 1 個分（0.6 m）なので、20 km/h では所要時間 0.108 s の 4.3 分の 1 しか曲率を変えられない |
 | 障害物ありの経路制約 | その周期の地図だけから決める | 前の周期の値が上限になり、狭まる一方 |
 | 障害物なしの経路制約 | 表を持たず、解くたびに waypoint の幅と（緩めた）安全マージンから求める。緩めても道路の端を超えない | 事前計算した表の行がその場で書き換わり、緩めた分が積み重なる。表の行は waypoint 数 − 1 で折り返すので、周回のつなぎ目の後は動力学の waypoint と 1 個ずれる |
 | マーカーの frame_id | trajectory の frame_id（今は `"map"`） | `"map"` 固定 |
@@ -469,10 +470,11 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 |---|---|---|
 | 解けなくなると止まったまま回復しない | `MpcSolver::apply_previous_control()` / `MPC.get_control()` | 解き直しても解けないときは前回の解の続きを使い、それを使い切ると速度・舵角 0 を出す。走行可能な範囲の外に出て止まると、そのまま解けず回復しない |
 | kashiwanoha で初期位置・向きが AWSIM とずれていると走り出せない | `MpcSolver::compute_path_bounds()` / `ReferencePath.update_path_constraints()` | 経路制約は、安全マージンを 0 まで緩めても、道路の端（障害物回避では地図から測った端、障害物なしでは waypoint の幅）より外に広がらない。道路の端に寄ると解けなくなり、上の「止まったまま回復しない」になる（下に詳細）。Python 版の障害物なしは、表の行がその場で広がるため戻れる |
-| 先頭の舵角変化が QP の外で制限される | `MpcSolver::apply_solution()` / `MPC.get_control()` の `np.clip(delta, ...)` | QP は u_0 と前回指令の差を制約しない。解いた後にクリップするため、予測軌跡と実際の指令が一致しない |
-| 舵角速度の制限を曲率の差にそのまま適用 | `build_qp()`（`constraint_bounds`） / `MPC._init_problem()` の `steering_rate_matrix` | QP の変数は曲率 κ なのに、上下限は舵角速度 × Ts。正しくは Δδ / (L cos²δ) で、舵角がほぼ 0 のときは約 9% 緩く、最大舵角（32°）では約 22% 厳しい |
+| 先頭の舵角変化が QP の外で制限される | `MpcSolver::apply_solution()` / `MPC.get_control()` の `np.clip(delta, ...)` | QP は u_0 と前回指令の差を制約しない。解いた後に舵角速度の上限 × Ts の範囲にクリップするため、予測軌跡と実際の指令が一致しない。C++ 版で QP の曲率の変化の上限をステップの所要時間に直した後は、クリップされる周期が増えた（簡単な車両モデルの閉ループ 6000 周期で、デフォルトのコースは 3568 → 4556 周期、kashiwanoha は 692 → 1090 周期） |
+| 前回の解を制御周期ごとに 1 ステップ進める | `MpcSolver::predict_kappa()`、`apply_previous_control()` / `MPC.get_control()` | 解の 1 ステップは waypoint 1 個分（20 km/h で約 0.108 s）だが、速度の上限に使う曲率の予測と、解けないときに使う前回の解は、制御周期（1/40 s）ごとに 1 ステップ進める |
+| 舵角速度の制限を曲率の差にそのまま適用 | `build_qp()`（`constraint_bounds`） / `MPC._init_problem()` の `steering_rate_matrix` | QP の変数は曲率 κ なのに、上下限は舵角速度 × 時間（C++ 版はステップの所要時間、Python 版は Ts）。正しくは Δδ / (L cos²δ) で、舵角がほぼ 0 のときは約 9% 緩く、最大舵角（32°）では約 22% 厳しい |
 | `R[1] = 0` | `config.yaml`、`config_kashiwanoha.yaml` | 曲率にコストがなく、解が一意に定まりにくい |
-| 収束していない解を使う | `solve_qp()` の `has_solution()` / `MPC.get_control()` | OSQP が反復回数の上限（既定の 4000 回）までに収束しないと、ステータスは `solved inaccurate` などになるが、infeasible でなければその解を使う。2 つのコースの地図と trajectory を使った簡単な車両モデルの閉ループ（AWSIM ではない）では、デフォルトのコースで周期の約 56%、kashiwanoha で約 30% が該当した。重みを全体に 1e-6 倍する（最適解は同じ）と走行の軌跡が変わったので、今のチューニングは収束していない解に依存している可能性がある。C++ 版は WARN を出すだけで、挙動は変えていない。Python 版は OSQP のステータスを見ておらず、このとき osqp パッケージが同じ解を返すかは未確認 |
+| 収束していない解を使う | `solve_qp()` の `has_solution()` / `MPC.get_control()` | OSQP が反復回数の上限（既定の 4000 回）までに収束しないと、ステータスは `solved inaccurate` などになるが、infeasible でなければその解を使う。2 つのコースの地図と trajectory を使った簡単な車両モデルの閉ループ（AWSIM ではない）では、デフォルトのコースで周期の約 56%、kashiwanoha で約 30% が該当した。重みを全体に 1e-6 倍する（最適解は同じ）と走行の軌跡が変わったので、今のチューニングは収束していない解に依存している可能性がある。QP の曲率の変化の上限をステップの所要時間に直した後は、デフォルトのコースで約 4%（6000 周期中 232）、kashiwanoha で 0 に減った。C++ 版は WARN を出すだけで、挙動は変えていない。Python 版は OSQP のステータスを見ておらず、このとき osqp パッケージが同じ解を返すかは未確認 |
 | V2X の予測時間が短い | `create_v2x_t_samples()` / `MPCController._initialize()` の `_v2x_t_samples` | 予測は 0 〜 N / `control_rate`（0.5 秒）だが、MPC のホライズンは距離ベース（約 12 m）で、20 km/h では約 2 秒先まで見ている |
 | QP を毎周期作り直す | `solve_qp()` / `MPC._init_problem()` | OSQP を毎周期 setup するため、warm start が効かない |
 | 同じ問題でも解が実行ごとにわずかに変わる | `solve_qp()` / `MPC._init_problem()` の `setup(..., verbose=False)` | OSQP を既定の設定で使っており、`adaptive_rho_interval` が 0 なので、ρ を更新する反復の間隔を、反復にかかった時間がセットアップ時間の 0.4 倍を超えたかどうかで決める（PROFILING ありでビルドした OSQP。C++ 版が使う humble の OSQP は PROFILING あり。Python 版の osqp パッケージは未確認）。そのため同じ QP でも計算機の負荷によって解が変わり、テストで解の値を完全一致で比べられない（例：速度指令が 1e-7 程度ずれた）。`adaptive_rho_interval` を固定すれば決まるが、Python 版と設定が変わる |
@@ -491,6 +493,7 @@ kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha
 | 周回しない経路の終端で止まる | `MPC._init_problem()` の `xmin_dyn[self.nx::self.nx] = lb` | `circular: false` で残りの waypoint が N より少なくなると、経路制約表の行（長さ N）と horizon の長さが合わず `ValueError` になる。また経路制約表の行の番号が表の先頭に戻る | horizon を縮め、終端より先の経路制約は最後の waypoint の幅を使う |
 | 経路制約表がその場で書き換わる | `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（numpy の view）が書き換わり元に戻らない。同じ行を使う間、緩めた分が積み重なって境界が広がり、道路の幅を超えることもある | 表を持たず、解くたびに waypoint の幅と緩めた安全マージンから求める（幅が足りなければ上下とも 0）。緩めても道路の端を超えない。kashiwanoha では初期位置・向きを AWSIM に合わせる必要がある（上の既知の問題） |
 | 周回経路のつなぎ目で horizon が乱れる | `ReferencePath._construct_path()` の `wp_x + wp_x[:self.smoothing_distance * 3]`、`get_waypoint()` | 末尾の waypoint が先頭と重なったまま、`get_waypoint()` は waypoint 数で折り返す。horizon がつなぎ目をまたぐと、重なった区間をもう一度たどる。移植した C++ 版で測ると、デフォルトのコースでは末尾の 16 個が先頭と重なり、11.19 m 逆戻りするステップが入る（現在の waypoint が 504〜509 のとき）。kashiwanoha では 1 個が重なり、長さ 0 のステップが入る（356〜375 のとき） | 重複のない 1 周分の waypoint を作る（デフォルトのコースは 526 → 509 個、kashiwanoha は 378 → 377 個）。走行は簡単な車両モデルの閉ループで確かめただけで、AWSIM では未確認 |
+| QP の曲率の変化の上限が厳しすぎる | `MPC._init_problem()` の `max_delta_change = self.max_steering_rate * self.model.Ts` | 連続するステップの曲率の差を、舵角速度の上限 × 制御周期 Ts（1/40 s）で制限する。ステップは waypoint 1 個分（0.6 m）で、20 km/h では 0.108 s かかるので、4.3 倍厳しい（5 km/h では 17 倍）。horizon 全体でも曲率をほとんど変えられず、移植した C++ 版の閉ループでは、デフォルトのコースで制約の 78% が上下限に張り付いていた | ステップを参照速度で進む所要時間（Δs / v_ref）を掛ける。簡単な車両モデルの閉ループでは、`solve()` の平均時間がデフォルトのコースで 4.4 → 1.2 ms、kashiwanoha で 3.4 → 0.35 ms に減り、解けない周期は 0 のまま、最大の横ずれは 1.40 m のまま / 0.53 → 0.44 m。走りとチューニングに影響しうるが、AWSIM では未確認 |
 | 範囲外のパラメータを検査しない | `param_cb` | `ros2 param set` の値を検査せずに反映する。移植した C++ 版でも、負の `v_max` は `std::clamp` の上限が下限より小さくなり（未定義動作）、`steering_tire_angle_gain_var` が 0 だと舵角速度の上限が 0 除算になり、負の `ay_max` は速度の上限が NaN になっていた | 範囲外の値を拒否する（上の [ROS パラメータ](#ros-パラメータ)）。起動時の config の値は検査していない |
 | 地図の端の障害物で止まる | `Map.add_obstacles()` | 障害物を描く正方形が地図の端にかかると numpy のスライスと mask の形が合わず `IndexError` になる | 移植時から、地図内の部分だけ描く |
 

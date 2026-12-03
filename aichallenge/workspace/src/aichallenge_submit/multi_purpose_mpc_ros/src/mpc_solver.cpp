@@ -162,7 +162,7 @@ MpcSolver::AppliedSolution MpcSolver::apply_solution(
     control[i] = std::atan(control[i] * params_.wheel_base);
   }
 
-  const double max_delta_change = params_.qp.max_steering_rate * params_.qp.ts;
+  const double max_delta_change = params_.qp.max_steering_rate * params_.ts;
   AppliedSolution applied;
   applied.command.v = control[0];
   applied.command.steering = std::clamp(
