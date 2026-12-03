@@ -99,7 +99,7 @@ multi_purpose_mpc_ros/
 | `config_path` | なし（必須） | config ファイルのパス（C++ 版のみ。Python 版は `--config_path` 引数） |
 | `use_obstacle_avoidance` | false | V2X による他車両回避を有効化 |
 | `use_stats` | false | 制御周期と処理時間のログ出力（1000 周期ごと） |
-| `v_max`, `Q0`〜`Q2`, `R0`, `R1`, `QN0`〜`QN2`, `ay_max`, `accel_low_pass_gain`, `steer_low_pass_gain`, `steering_tire_angle_gain_var`, `wp_id_offset` | config の値 | 実行中に `ros2 param set` で変更可能（チューニング用）。MPC を作る前の変更は、作るときに使われる |
+| `v_max`, `Q0`〜`Q2`, `R0`, `R1`, `QN0`〜`QN2`, `ay_max`, `accel_low_pass_gain`, `steer_low_pass_gain`, `steering_tire_angle_gain_var`, `wp_id_offset` | config の値 | 実行中に `ros2 param set` で変更可能（チューニング用）。MPC を作る前の変更は、作るときに使われる。C++ 版は範囲外の値を拒否する（負の `v_max`・重み・`ay_max`・`wp_id_offset`、0 以下の `steering_tire_angle_gain_var`、0〜1 の外のローパスのゲイン。`ros2 param set` は失敗して理由を表示し、値は変わらない） |
 
 ## config のキー
 
@@ -322,7 +322,7 @@ C++ 版は、Python 版がオブジェクトの中で書き換えている状態
 | `/v2x/vehicle_positions` | `use_obstacle_avoidance` のときだけ購読し、届くたびに渡す。コアを作る前は直近 2 件を保持 | `update_v2x()`：tracker を更新し、予測位置を障害物にして更新フラグを立てる |
 | `/control/mpc/stop_request` | 制御を無効にする | `run(…, control_enabled = false)` で減速 |
 | `control/control_mode_request_topic` | true で制御を有効に戻す | 同上（true） |
-| `ros2 param set`（`v_max`、`Q0`〜`QN2`、`ay_max` など） | config に反映し（`apply_tuning()`）、コアがあればコアにも渡す。コアを作る前の変更は、作るときに使われる | `update_tuning()`：コアの config に反映し（`apply_tuning()`）、ソルバのパラメータを config から計算し直す（作るときと同じ `create_solver_params()`）。反映される値は Python 版のパラメータコールバックと同じ。ただし `v_max` は m/s に換算して速度の上限だけに使い、参照速度は上書きしない |
+| `ros2 param set`（`v_max`、`Q0`〜`QN2`、`ay_max` など） | 範囲外の値があれば、その要求のパラメータをすべて拒否する（`find_invalid_tuning()`。起動時の config の値は検査しない）。問題なければ config に反映し（`apply_tuning()`）、コアがあればコアにも渡す。コアを作る前の変更は、作るときに使われる | `update_tuning()`：コアの config に反映し（`apply_tuning()`）、ソルバのパラメータを config から計算し直す（作るときと同じ `create_solver_params()`）。反映される値は Python 版のパラメータコールバックと同じ。ただし `v_max` は m/s に換算して速度の上限だけに使い、参照速度は上書きしない |
 
 受信は Python 版と同じ通常のコールバックで、single-threaded executor なのでロックは使わない。
 
@@ -428,6 +428,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | マーカーの frame_id | trajectory の frame_id（今は `"map"`） | `"map"` 固定 |
 | `control_rate` が 4 Hz 未満の予測マーカー | 毎周期作る | `ZeroDivisionError` で止まる（`control_rate // 4` が 0） |
 | コアを作る前のパラメータ変更 | config に反映し、コアを作るときに使う | 捨てる（WARN を出し、`successful` は true） |
+| 実行中のパラメータの範囲外の値 | 拒否する（`successful = false` と理由を返す） | 検査せずに反映する |
 | OSQP の setup や solve の失敗 | 解けないときと同じく、解き直してから前回の解を使う | OSQP が投げた例外は、`TypeError` 以外は捕まえない（`except TypeError or ValueError` は `TypeError` だけを捕まえる） |
 
 ## Autoware のガイドラインと違う点（C++ 版）
@@ -488,6 +489,7 @@ kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha
 | 障害物ありの経路制約が狭まる一方 | `ReferencePath.update_path_constraints()` の `wp.ub_sm` / `wp.lb_sm` | 前回の `ub_sm` / `lb_sm` が次の周期の上限になり、V2X の更新か参照パスの再構築で `reset_dynamic_constraints()` されるまで広がらない | その周期の地図だけから決める |
 | 周回しない経路の終端で止まる | `MPC._init_problem()` の `xmin_dyn[self.nx::self.nx] = lb` | `circular: false` で残りの waypoint が N より少なくなると、経路制約表の行（長さ N）と horizon の長さが合わず `ValueError` になる。また経路制約表の行の番号が表の先頭に戻る | horizon を縮め、終端より先の経路制約は最後の waypoint の幅を使う |
 | 経路制約表がその場で書き換わる | `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（numpy の view）が書き換わり元に戻らない。同じ行を使う間、緩めた分が積み重なって境界が広がり、道路の幅を超えることもある | 表を持たず、解くたびに waypoint の幅と緩めた安全マージンから求める（幅が足りなければ上下とも 0）。緩めても道路の端を超えない。kashiwanoha では初期位置・向きを AWSIM に合わせる必要がある（上の既知の問題） |
+| 範囲外のパラメータを検査しない | `param_cb` | `ros2 param set` の値を検査せずに反映する。移植した C++ 版でも、負の `v_max` は `std::clamp` の上限が下限より小さくなり（未定義動作）、`steering_tire_angle_gain_var` が 0 だと舵角速度の上限が 0 除算になり、負の `ay_max` は速度の上限が NaN になっていた | 範囲外の値を拒否する（上の [ROS パラメータ](#ros-パラメータ)）。起動時の config の値は検査していない |
 | 地図の端の障害物で止まる | `Map.add_obstacles()` | 障害物を描く正方形が地図の端にかかると numpy のスライスと mask の形が合わず `IndexError` になる | 移植時から、地図内の部分だけ描く |
 
 ### Python 版だけのもの

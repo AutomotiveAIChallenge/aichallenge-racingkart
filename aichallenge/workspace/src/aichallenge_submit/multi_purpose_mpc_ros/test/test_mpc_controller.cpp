@@ -414,6 +414,44 @@ TEST(MpcController, LowPassGainUpdatesAreUsedInNextCycle)
   EXPECT_FLOAT_EQ(actual.command_raw.lateral.steering_tire_angle, 0.0F);
 }
 
+TEST(MpcController, ValidTuningHasNoInvalidReason)
+{
+  TuningUpdate update;
+  update.v_max_kmh = 10.0;
+  update.steering_tire_angle_gain_var = 1.5;
+  update.q[0] = 0.0;
+  update.steer_low_pass_gain = 1.0;
+  update.wp_id_offset = 0;
+
+  EXPECT_FALSE(find_invalid_tuning(update).has_value());
+}
+
+TEST(MpcController, NegativeVMaxIsInvalidTuning)
+{
+  // v_max is the upper bound of std::clamp(v_ref, 0, v_max).
+  TuningUpdate update;
+  update.v_max_kmh = -1.0;
+
+  EXPECT_TRUE(find_invalid_tuning(update).has_value());
+}
+
+TEST(MpcController, ZeroSteeringGainIsInvalidTuning)
+{
+  // The steering rate limit is divided by the gain.
+  TuningUpdate update;
+  update.steering_tire_angle_gain_var = 0.0;
+
+  EXPECT_TRUE(find_invalid_tuning(update).has_value());
+}
+
+TEST(MpcController, NegativeWeightIsInvalidTuning)
+{
+  TuningUpdate update;
+  update.qn[2] = -1.0;
+
+  EXPECT_TRUE(find_invalid_tuning(update).has_value());
+}
+
 TEST(MpcController, ApplyTuningWritesOnlySetValuesToConfig)
 {
   // v_max stays in km/h in the config; the values that are not set keep the config values.

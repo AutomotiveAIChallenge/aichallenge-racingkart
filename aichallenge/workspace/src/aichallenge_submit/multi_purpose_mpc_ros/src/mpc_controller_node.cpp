@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -125,6 +126,7 @@ rcl_interfaces::msg::SetParametersResult MpcControllerNode::on_parameters(
   result.successful = true;
 
   TuningUpdate update;
+  std::vector<const rclcpp::Parameter *> updated;
   for (const auto & p : parameters) {
     const std::string & name = p.get_name();
     if (name == "wp_id_offset" && p.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
@@ -150,7 +152,18 @@ rcl_interfaces::msg::SetParametersResult MpcControllerNode::on_parameters(
     } else {
       continue;
     }
-    RCLCPP_WARN(get_logger(), "%s was updated to '%s'", name.c_str(), p.value_to_string().c_str());
+    updated.push_back(&p);
+  }
+  if (const std::optional<std::string> reason = find_invalid_tuning(update)) {
+    // ROS 2 keeps the current values of all the parameters of this request and returns the
+    // reason to the caller (e.g. ros2 param set).
+    result.successful = false;
+    result.reason = *reason;
+    return result;
+  }
+  for (const rclcpp::Parameter * p : updated) {
+    RCLCPP_WARN(
+      get_logger(), "%s was updated to '%s'", p->get_name().c_str(), p->value_to_string().c_str());
   }
   // Also kept in the config, so that a change made before the controller is created (before the
   // odometry and the trajectory arrive) is used when it is created.

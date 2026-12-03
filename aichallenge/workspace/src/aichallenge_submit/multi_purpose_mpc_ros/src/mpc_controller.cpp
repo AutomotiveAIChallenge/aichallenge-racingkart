@@ -294,6 +294,36 @@ std::vector<LogMessage> MpcController::update_v2x(
   return log_messages;
 }
 
+std::optional<std::string> find_invalid_tuning(const TuningUpdate & update)
+{
+  const auto is_negative = [](const std::optional<double> & v) { return v && *v < 0.0; };
+  if (is_negative(update.v_max_kmh)) {
+    return "v_max must not be negative";
+  }
+  // The steering rate limit is divided by the gain.
+  if (update.steering_tire_angle_gain_var && *update.steering_tire_angle_gain_var <= 0.0) {
+    return "steering_tire_angle_gain_var must be positive";
+  }
+  if (
+    std::any_of(update.q.begin(), update.q.end(), is_negative) ||
+    std::any_of(update.r.begin(), update.r.end(), is_negative) ||
+    std::any_of(update.qn.begin(), update.qn.end(), is_negative)) {
+    return "the weights Q, R and QN must not be negative";
+  }
+  if (is_negative(update.ay_max)) {
+    return "ay_max must not be negative";
+  }
+  for (const auto & gain : {update.accel_low_pass_gain, update.steer_low_pass_gain}) {
+    if (gain && (*gain < 0.0 || *gain > 1.0)) {
+      return "the low pass gains must be between 0 and 1";
+    }
+  }
+  if (update.wp_id_offset && *update.wp_id_offset < 0) {
+    return "wp_id_offset must not be negative";
+  }
+  return std::nullopt;
+}
+
 void apply_tuning(MpcControllerConfig & config, const TuningUpdate & update)
 {
   if (update.v_max_kmh) {

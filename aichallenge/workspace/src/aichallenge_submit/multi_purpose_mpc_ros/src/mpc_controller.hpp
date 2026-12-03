@@ -73,6 +73,10 @@ struct TuningUpdate
   std::optional<int> wp_id_offset;
 };
 
+// Reason why the update cannot be used (e.g. a negative v_max), or std::nullopt when every set
+// value is valid.
+std::optional<std::string> find_invalid_tuning(const TuningUpdate & update);
+
 // Writes the set values of the update into the config (v_max stays in km/h), so that a controller
 // created from the config uses them.
 void apply_tuning(MpcControllerConfig & config, const TuningUpdate & update);

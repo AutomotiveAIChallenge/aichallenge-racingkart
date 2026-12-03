@@ -1,6 +1,7 @@
 // Integration test of MpcControllerNode: checks only the wiring (parameters, subscriptions, timer
 // and publisher). The control logic is covered by the unit tests.
-// Also the unit tests of is_stale(), the input check of the node.
+// Also the rejection of an invalid parameter and the unit tests of is_stale(), the input check of
+// the node.
 
 #include "mpc_controller_node.hpp"
 
@@ -118,6 +119,24 @@ TEST_F(MpcControllerNodeTest, PublishesControlCommandAfterReceivingOdometryAndTr
   EXPECT_GT(received->longitudinal.speed, 0.0F);
 }
 
+TEST_F(MpcControllerNodeTest, RejectsInvalidTuningParameterAndKeepsCurrentValue)
+{
+  // Arrange
+  const std::string share = ament_index_cpp::get_package_share_directory("multi_purpose_mpc_ros");
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"config_path", share + "/" + config_file}});
+  const auto node = std::make_shared<MpcControllerNode>(options);
+  const double expected_v_max = node->get_parameter("v_max").as_double();
+  const double negative_v_max = -1.0;
+
+  // Act
+  const auto actual = node->set_parameter(rclcpp::Parameter("v_max", negative_v_max));
+
+  // Assert
+  EXPECT_FALSE(actual.successful);
+  EXPECT_FALSE(actual.reason.empty());
+  EXPECT_DOUBLE_EQ(node->get_parameter("v_max").as_double(), expected_v_max);
+}
 
 TEST(IsStaleTest, StampNewerThanTheTimeoutIsFresh)
 {
