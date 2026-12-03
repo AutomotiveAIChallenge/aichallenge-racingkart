@@ -94,7 +94,7 @@ MpcSolverResult MpcSolver::solve(
   return result;
 }
 
-SolveAttempts MpcSolver::solve_with_relaxation(
+MpcSolver::SolveAttempts MpcSolver::solve_with_relaxation(
   const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
   const int horizon)
 {
@@ -146,7 +146,7 @@ SolveAttempts MpcSolver::solve_with_relaxation(
   return attempts;
 }
 
-AppliedSolution MpcSolver::apply_solution(
+MpcSolver::AppliedSolution MpcSolver::apply_solution(
   const ReferencePath & path, const HorizonStart & start, const int horizon,
   const QpSolution & solution)
 {
@@ -184,7 +184,7 @@ AppliedSolution MpcSolver::apply_solution(
   return applied;
 }
 
-SolverCommand MpcSolver::apply_previous_control()
+MpcSolver::SolverCommand MpcSolver::apply_previous_control()
 {
   // Use the input of the next step of the latest solution.
   const std::size_t id = static_cast<std::size_t>(n_inputs * (infeasibility_counter_ + 1));

@@ -46,37 +46,6 @@ struct MpcSolverResult
   QpSolution solution;
 };
 
-// Start of the horizon of one solve, computed from the vehicle state.
-struct HorizonStart
-{
-  int wp_id{0};                // first waypoint of the horizon (current waypoint + wp_id_offset)
-  Pose2d pose;                 // vehicle pose
-  SpatialState spatial_state;  // vehicle state relative to the current waypoint
-};
-
-// QPs solved in one cycle: the last QP, its solution, the number of setups and the log messages.
-struct SolveAttempts
-{
-  QpProblem problem;
-  QpSolution solution;
-  int setup_count{0};
-  std::vector<LogMessage> log_messages;
-};
-
-// Velocity and steering commands of the solver.
-struct SolverCommand
-{
-  double v{0.0};         // [m/s]
-  double steering{0.0};  // [rad]
-};
-
-// First command of a new solution, and the message when it is found after infeasible iterations.
-struct AppliedSolution
-{
-  SolverCommand command;
-  std::optional<LogMessage> recovery_message;
-};
-
 // Spatial LTV MPC (MPC class in Python).
 class MpcSolver
 {
@@ -93,6 +62,37 @@ public:
   void set_params(const MpcSolverParams & params) { params_ = params; }
 
 private:
+  // Start of the horizon of one solve, computed from the vehicle state.
+  struct HorizonStart
+  {
+    int wp_id{0};                // first waypoint of the horizon (current waypoint + wp_id_offset)
+    Pose2d pose;                 // vehicle pose
+    SpatialState spatial_state;  // vehicle state relative to the current waypoint
+  };
+
+  // QPs solved in one cycle: the last QP, its solution, the number of setups and the log messages.
+  struct SolveAttempts
+  {
+    QpProblem problem;
+    QpSolution solution;
+    int setup_count{0};
+    std::vector<LogMessage> log_messages;
+  };
+
+  // Velocity and steering commands of the solver.
+  struct SolverCommand
+  {
+    double v{0.0};         // [m/s]
+    double steering{0.0};  // [rad]
+  };
+
+  // First command of a new solution, and the message when it is found after infeasible iterations.
+  struct AppliedSolution
+  {
+    SolverCommand command;
+    std::optional<LogMessage> recovery_message;
+  };
+
   // Curvature predicted by the previous solution, shifted by one step (at least horizon values).
   std::vector<double> predict_kappa(int horizon) const;
   PathConstraintsResult compute_path_bounds(
