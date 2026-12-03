@@ -147,8 +147,6 @@ private:
   std::vector<Obstacle> dynamic_obstacles_;
   bool obstacles_updated_{false};
 
-  // Upper bound of the velocity command while decelerating after a stop request.
-  double decel_v_max_;
   int loop_{0};
   double last_acc_{0.0};
   std::array<double, 2> last_u_{0.0, 0.0};

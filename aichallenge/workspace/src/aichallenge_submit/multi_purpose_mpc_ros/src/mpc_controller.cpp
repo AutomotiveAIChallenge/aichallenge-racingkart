@@ -163,7 +163,6 @@ MpcController::MpcController(
   solver_(create_solver_params(config)),
   v2x_tracker_(config.v_max_safety, config.position_jump_threshold),
   v2x_t_samples_(create_v2x_t_samples(config)),
-  decel_v_max_(kmh_to_m_per_sec(config.v_max_kmh)),
   last_t_(stamp)
 {
 }
@@ -198,9 +197,10 @@ ControlResult MpcController::run(
   // Decelerate with a_min after a stop request.
   if (!control_enabled) {
     const double last_v_cmd = last_u_[0];
+    const double v_max = kmh_to_m_per_sec(config_.v_max_kmh);
     speed = (last_v_cmd < stop_velocity_threshold)
               ? 0.0
-              : std::clamp(last_v_cmd + config_.a_min * dt, 0.0, decel_v_max_);
+              : std::clamp(last_v_cmd + config_.a_min * dt, 0.0, v_max);
   }
 
   double acc = std::clamp(velocity_feedback_gain * (speed - v), config_.a_min, config_.a_max);
@@ -334,45 +334,10 @@ void apply_tuning(MpcControllerConfig & config, const TuningUpdate & update)
 
 void MpcController::update_tuning(const TuningUpdate & update)
 {
-  MpcSolverParams params = solver_.params();
-  if (update.v_max_kmh) {
-    // v_max is an upper limit only: the reference velocity keeps coming from the trajectory.
-    decel_v_max_ = kmh_to_m_per_sec(*update.v_max_kmh);
-    params.qp.v_max = kmh_to_m_per_sec(*update.v_max_kmh);
-  }
-  if (update.steering_tire_angle_gain_var) {
-    config_.steering_tire_angle_gain_var = *update.steering_tire_angle_gain_var;
-    // The rate limit of the MPC depends on the gain (see create_solver_params).
-    params.qp.max_steering_rate = config_.steer_rate_max / config_.steering_tire_angle_gain_var;
-  }
-  for (std::size_t i = 0; i < update.q.size(); ++i) {
-    if (update.q[i]) {
-      params.qp.q[i] = *update.q[i];
-    }
-  }
-  for (std::size_t i = 0; i < update.r.size(); ++i) {
-    if (update.r[i]) {
-      params.qp.r[i] = *update.r[i];
-    }
-  }
-  for (std::size_t i = 0; i < update.qn.size(); ++i) {
-    if (update.qn[i]) {
-      params.qp.qn[i] = *update.qn[i];
-    }
-  }
-  if (update.ay_max) {
-    params.qp.ay_max = *update.ay_max;
-  }
-  if (update.accel_low_pass_gain) {
-    config_.accel_low_pass_gain = *update.accel_low_pass_gain;
-  }
-  if (update.steer_low_pass_gain) {
-    config_.steer_low_pass_gain = *update.steer_low_pass_gain;
-  }
-  if (update.wp_id_offset) {
-    params.wp_id_offset = *update.wp_id_offset;
-  }
-  solver_.set_params(params);
+  // The solver parameters are computed again from the config, as when the controller is created.
+  // v_max is an upper limit only: the reference velocity keeps coming from the trajectory.
+  apply_tuning(config_, update);
+  solver_.set_params(create_solver_params(config_));
 }
 
 visualization_msgs::msg::MarkerArray MpcController::create_reference_path_marker() const

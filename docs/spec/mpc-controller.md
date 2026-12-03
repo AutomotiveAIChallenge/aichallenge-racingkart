@@ -320,7 +320,7 @@ C++ 版は、Python 版がオブジェクトの中で書き換えている状態
 | `/v2x/vehicle_positions` | `use_obstacle_avoidance` のときだけ購読し、届くたびに渡す。コアを作る前は直近 2 件を保持 | `update_v2x()`：tracker を更新し、予測位置を障害物にして更新フラグを立てる |
 | `/control/mpc/stop_request` | 制御を無効にする | `run(…, control_enabled = false)` で減速 |
 | `control/control_mode_request_topic` | true で制御を有効に戻す | 同上（true） |
-| `ros2 param set`（`v_max`、`Q0`〜`QN2`、`ay_max` など） | config に反映し（`apply_tuning()`）、コアがあればコアにも渡す。コアを作る前の変更は、作るときに使われる | `update_tuning()`：Python 版のパラメータコールバックと同じ反映のしかた。ただし `v_max` は m/s に換算して速度の上限だけに使い、参照速度は上書きしない |
+| `ros2 param set`（`v_max`、`Q0`〜`QN2`、`ay_max` など） | config に反映し（`apply_tuning()`）、コアがあればコアにも渡す。コアを作る前の変更は、作るときに使われる | `update_tuning()`：コアの config に反映し（`apply_tuning()`）、ソルバのパラメータを config から計算し直す（作るときと同じ `create_solver_params()`）。反映される値は Python 版のパラメータコールバックと同じ。ただし `v_max` は m/s に換算して速度の上限だけに使い、参照速度は上書きしない |
 
 受信は Python 版と同じ通常のコールバックで、single-threaded executor なのでロックは使わない。
 
