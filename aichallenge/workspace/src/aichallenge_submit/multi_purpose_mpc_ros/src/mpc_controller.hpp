@@ -58,7 +58,8 @@ public:
     const nav_msgs::msg::Odometry & odometry, const rclcpp::Time & stamp);
 
   // Computes the command. When control_enabled is false (after a stop request), the velocity
-  // command is decreased with a_min.
+  // command is decreased with a_min. When the command is NaN or infinite (e.g. from a NaN in the
+  // odometry), a stop command is returned instead, with a log message.
   ControlResult run(
     const nav_msgs::msg::Odometry & odometry,
     const autoware_auto_planning_msgs::msg::Trajectory & trajectory, const rclcpp::Time & stamp,
@@ -87,9 +88,18 @@ private:
     double acceleration{0.0};  // [m/s^2]
   };
 
+  // Commands made from the output of the MPC, with a log message when they had to be replaced.
+  struct ShapedCommand
+  {
+    Command command;
+    std::optional<LogMessage> log_message;
+  };
+
   // Makes the commands from the output of the MPC: the deceleration after a stop request, the
-  // acceleration from the velocity error and the low-pass filters.
-  Command shape_command(
+  // acceleration from the velocity error and the low-pass filters. When a command is NaN or
+  // infinite, they are replaced with a stop command (velocity 0, a_min and the steering of the
+  // previous cycle) and a log message is returned. Keeps the commands for the next cycle.
+  ShapedCommand shape_command(
     const MpcResult & mpc_result, double vehicle_speed, double dt, bool control_enabled);
   // Rebuilds the reference path from the latest trajectory. Returns false with a log message
   // when the reference path cannot be built.

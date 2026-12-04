@@ -306,6 +306,9 @@ void MpcControllerNode::write_log(const LogMessage & message)
     case LogMessageKind::QpSolutionInaccurate:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
       break;
+    case LogMessageKind::CommandNotFinite:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
   }
 }
 

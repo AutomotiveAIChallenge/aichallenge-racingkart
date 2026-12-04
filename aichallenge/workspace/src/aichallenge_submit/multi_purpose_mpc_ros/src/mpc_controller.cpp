@@ -118,7 +118,11 @@ ControlResult MpcController::run(
   result.mpc = mpc_.compute_control(path_, map_, state_);
 
   const double vehicle_speed = odometry.twist.twist.linear.x;
-  const Command command = shape_command(result.mpc, vehicle_speed, dt, control_enabled);
+  ShapedCommand shaped = shape_command(result.mpc, vehicle_speed, dt, control_enabled);
+  if (shaped.log_message) {
+    result.log_messages.push_back(std::move(*shaped.log_message));
+  }
+  const Command & command = shaped.command;
   result.command_raw = create_command(stamp, command.speed, command.steering, command.acceleration);
   // The steering gain compensates the steering characteristics of the vehicle (also in AWSIM,
   // whose actuation converter takes the gain into account).
@@ -136,7 +140,7 @@ ControlResult MpcController::run(
   return result;
 }
 
-MpcController::Command MpcController::shape_command(
+MpcController::ShapedCommand MpcController::shape_command(
   const MpcResult & mpc_result, const double vehicle_speed, const double dt,
   const bool control_enabled)
 {
@@ -158,10 +162,26 @@ MpcController::Command MpcController::shape_command(
   command.steering =
     last_steering_ + (mpc_result.steering - last_steering_) * config_.steer_low_pass_gain;
 
+  ShapedCommand shaped;
+  const bool command_is_finite = std::isfinite(command.speed) && std::isfinite(command.steering) &&
+                                 std::isfinite(command.acceleration);
+  if (!command_is_finite) {
+    // A NaN or an infinite value (e.g. from a NaN in the odometry) must not be sent to the
+    // vehicle. It must not be kept as the previous command either: the low-pass filters would
+    // never get rid of it. A stop command is sent instead: decelerate with a_min and keep the
+    // steering of the previous cycle.
+    command.speed = 0.0;
+    command.steering = last_steering_;
+    command.acceleration = config_.a_min;
+    shaped.log_message = LogMessage{
+      LogMessageKind::CommandNotFinite,
+      "the command is NaN or infinite; a stop command is sent instead"};
+  }
   last_speed_ = command.speed;
   last_steering_ = command.steering;
   last_acceleration_ = command.acceleration;
-  return command;
+  shaped.command = command;
+  return shaped;
 }
 
 PathRebuildResult MpcController::rebuild_reference_path(

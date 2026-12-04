@@ -195,7 +195,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
 | `tuning` | ノード | チューニング用の ROS パラメータ（実行中に変えられる config の値）をまとめたファイル。宣言（`declare_tuning_parameters(node, config)` の `declare_parameter` の列。戻り値を config に書き戻す）、新しい値を config に書く処理（`apply_tuning_parameter()` の名前ごとの `if`）、値の検査（`find_invalid_tuning(config)` の項目ごとの `if`。範囲外・NaN・無限大なら理由を返す）。パラメータを足すときは、この 3 つの関数に足す | `param_cb`、`declare_parameter` |
 | `config_loader` | ノード | config.yaml を読んで `MpcControllerConfig` にする。PGM と地図の yaml を読む | `_load_config()`、`Map.__init__()` の読み込み |
 | `ExecutionStats` | ノード | 制御周期と処理時間を 1000 周期ごとにログに出す | `ExecutionStats` |
-| `MpcController` | コア | 1 周期の処理（参照パスの作り直し、障害物の描き直し、状態の更新、求解、指令の整形（`shape_command`：停止時の減速、加速度の計算、ローパス））。メッセージとの変換は `message_conversion` を使う | `MPCController._control()`、`run()` の初期化 |
+| `MpcController` | コア | 1 周期の処理（参照パスの作り直し、障害物の描き直し、状態の更新、求解、指令の整形（`shape_command`：停止時の減速、加速度の計算、ローパス、NaN や無限大の指令の停止指令への置き換え））。メッセージとの変換は `message_conversion` を使う | `MPCController._control()`、`run()` の初期化 |
 | `message_conversion` | コア | ROS メッセージと MPC の型の変換（純関数）。odometry から位置と向き、trajectory から参照パス、指令とマーカーのメッセージの組み立て。コアで ROS メッセージ型を使うのは、ここと `MpcController` の入出力だけで、`Mpc` より下は使わない | `yaw_from_quaternion()`、`_create_reference_path_from_autoware_trajectory()`、指令とマーカーの publish 部分 |
 | `Mpc` | コア | MPC の本体（1 周期の求解）。`compute_control()` が次の順に呼ぶ：horizon の起点（`horizon_start`）、安全マージンを緩めながらの求解（`solve_with_relaxation`。1 回分は `solve_with_margin` で、経路制約を求めて `build_qp` で QP を作り OSQP で解く。MPC の状態は書き換えない）、解があれば解を覚えて先頭の指令を作り（`use_solution`）、なければ前回の解の続きを使う（`use_previous_solution`。OSQP の失敗を含む） | `MPC` |
 | `mpc_qp` | コア | パラメータと 1 回分の入力（horizon、開始 waypoint、初期状態、予測曲率、経路制約）から P, q, A, l, u を組み立てる（`build_qp`、引数だけで決まる）。変数と制約の行の位置を返す `QpLayout` を持つ | `MPC._init_problem()` |
@@ -245,8 +245,9 @@ timer（40 Hz）
 | 5 | MPC を解いて速度と舵角を得る（次節） | `Mpc::compute_control` |
 | 6 | 停止要求の後は、速度指令を前回の値から `a_min` で減らす（0.5 m/s 未満で 0） | `MpcController::shape_command` |
 | 7 | 加速度 = 100 ×（速度指令 − 実速度）を `[a_min, a_max]` に切り詰め、加速度と舵角に一次ローパスをかける | `MpcController::shape_command` |
-| 8 | ゲインを掛ける前（control_cmd_raw）と掛けた後（control_cmd）の指令を、stamp まで埋めて組み立てる。約 0.25 秒ごとに予測軌跡のマーカーも作る | `create_command`、`create_prediction_marker` |
-| 9 | ノードが publish し、返ってきたメッセージをログに出す（通知は INFO、異常は WARN、メッセージの種類ごとに 5 秒に 1 回に間引く） | `MpcControllerNode::on_timer` |
+| 8 | 速度・舵角・加速度のどれかが NaN か無限大なら、停止指令（速度 0、加速度 `a_min`、舵角は前回のまま）に置き換え、WARN のメッセージを返す。置き換えた後の値を前回の指令として覚える | `MpcController::shape_command` |
+| 9 | ゲインを掛ける前（control_cmd_raw）と掛けた後（control_cmd）の指令を、stamp まで埋めて組み立てる。約 0.25 秒ごとに予測軌跡のマーカーも作る | `create_command`、`create_prediction_marker` |
+| 10 | ノードが publish し、返ってきたメッセージをログに出す（通知は INFO、異常は WARN、メッセージの種類ごとに 5 秒に 1 回に間引く） | `MpcControllerNode::on_timer` |
 
 ### MPC の求解（`Mpc::compute_control()`）
 
@@ -327,6 +328,7 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 2. 曲率を舵角に換算し、先頭の舵角を前回指令から `steer_rate_max`（ゲイン換算後）× Ts の範囲にクリップする。
 3. 解き直しても解けなかった場合（OSQP のステータスが infeasible。Python 版では `dec.x` が None になり `TypeError` で検出する）は、前回解の次ステップの入力を使う。それを使い切ると速度・舵角 0 を出す。C++ 版は、OSQP の setup や solve が失敗した場合（行列の NaN、l > u など）も同じように扱い、その周期に 1 回 WARN を出す。
 4. OSQP が収束しないまま返した解（ステータスが `solved` 以外で infeasible でもないもの。既定の反復回数の上限 4000 回に達した `solved inaccurate` など）は、解としてそのまま使う。C++ 版は、その周期に WARN を出す（`QpSolution::inaccurate`。[既知の問題](#既知の問題)）。
+5. 車両の位置が NaN のときは、OSQP は失敗にならず（ステータスは `solved`）、解の舵角が NaN になる。C++ 版は、`Mpc` の外（`MpcController::shape_command`）で指令を検査し、NaN や無限大なら停止指令に置き換える（上の「1 制御周期」の表の 8）。
 
 ## 状態を持つ場所
 
@@ -334,7 +336,7 @@ C++ 版は、Python 版がオブジェクトの中で書き換えている状態
 
 | 状態 | 持つ場所（C++） | 書き換えるところ | 備考 |
 |---|---|---|---|
-| 周期数、前回の時刻、前回の加速度と指令 | `MpcController` | `run()` | 参照パスの作り直し、マーカーの間隔、停止時の減速、ローパスに使う |
+| 周期数、前回の時刻、前回の加速度と指令 | `MpcController` | `run()`（周期数と時刻）、`shape_command()`（加速度と指令） | 参照パスの作り直し、マーカーの間隔、停止時の減速、ローパスに使う |
 | 車両の状態（pose、最寄り waypoint の番号） | `VehicleState`（`mpc.hpp`。`MpcController` が持つ） | `set_vehicle_pose` | horizon の起点（現在の waypoint + wp_id_offset）と経路基準の状態（e_y, e_ψ）は、`solve()` の中で毎回計算し、持たない |
 | 前回の解（入力列。QP と同じ速度と曲率のまま持ち、舵角には指令にするときだけ換算する）、前回の舵角、失敗回数、予測軌跡 | `Mpc` | `solve`、`use_solution` | 解けなくても予測軌跡は前回のものが残り、publish される |
 | 障害物を描いた地図 | `OccupancyGridMap` | `add_obstacles`、`reset` | 地図の端の扱いは [Python 版との違い](#python-版との違い) を参照 |
@@ -441,6 +443,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 障害物が地図の端にかかるとき | 地図内の部分だけ描く | `IndexError` で止まる |
 | config の `v2x_obstacle_avoidance` 節 | 常に必須 | 障害物回避が有効なときだけ読む |
 | 古い入力 | odometry と trajectory の stamp が 10 秒より古ければ WARN を出す（制御は続ける） | 確かめない |
+| NaN や無限大の指令 | 停止指令（速度 0、加速度 `a_min`、舵角は前回のまま）に置き換え、WARN を出す | 検査しない |
 | OSQP が収束しないまま返した解 | 使い、WARN を出す | OSQP のステータスを見ない（何も出さない） |
 | 横位置の目標 | 参照経路（既定）。config の `follow_center_of_drivable_area: true` で、走行可能領域の中央も選べる | 常に走行可能領域の中央 |
 
@@ -526,6 +529,7 @@ kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha
 | 周回経路のつなぎ目で horizon が乱れる | `ReferencePath._construct_path()` の `wp_x + wp_x[:self.smoothing_distance * 3]`、`get_waypoint()` | 末尾の waypoint が先頭と重なったまま、`get_waypoint()` は waypoint 数で折り返す。horizon がつなぎ目をまたぐと、重なった区間をもう一度たどる。移植した C++ 版で測ると、デフォルトのコースでは末尾の 16 個が先頭と重なり、11.19 m 逆戻りするステップが入る（現在の waypoint が 504〜509 のとき）。kashiwanoha では 1 個が重なり、長さ 0 のステップが入る（356〜375 のとき） | 重複のない 1 周分の waypoint を作る（デフォルトのコースは 526 → 509 個、kashiwanoha は 378 → 377 個）。走行は簡単な車両モデルの閉ループで確かめただけで、AWSIM では未確認 |
 | QP の曲率の変化の上限が厳しすぎる | `MPC._init_problem()` の `max_delta_change = self.max_steering_rate * self.model.Ts` | 連続するステップの曲率の差を、舵角速度の上限 × 制御周期 Ts（1/40 s）で制限する。ステップは waypoint 1 個分（0.6 m）で、20 km/h では 0.108 s かかるので、4.3 倍厳しい（5 km/h では 17 倍）。horizon 全体でも曲率をほとんど変えられず、移植した C++ 版の閉ループでは、デフォルトのコースで制約の 78% が上下限に張り付いていた | ステップを参照速度で進む所要時間（Δs / v_ref）を掛ける。簡単な車両モデルの閉ループでは、`solve()` の平均時間がデフォルトのコースで 4.4 → 1.2 ms、kashiwanoha で 3.4 → 0.35 ms に減り、解けない周期は 0 のまま、最大の横ずれは 1.40 m のまま / 0.53 → 0.44 m。AWSIM では、この修正だけ（`R[1] = 0` のまま）だと直線で蛇行した。`R[1]` を 1e8 にすることとセットで使う（上の「`R[1] = 0` だと直線で舵が振れる」） |
 | 範囲外のパラメータを検査しない | `param_cb` | `ros2 param set` の値を検査せずに反映する。移植した C++ 版でも、負の `v_max` は `std::clamp` の上限が下限より小さくなり（未定義動作）、`steering_tire_angle_gain_var` が 0 だと舵角速度の上限が 0 除算になり、負の `ay_max` は速度の上限が NaN になっていた。無限大の重み（`Q0` に `.inf` など）は指令が NaN になった（ノードの結合テストで 60 周期すべて） | 範囲外の値、NaN、無限大を拒否する（上の [ROS パラメータ](#ros-パラメータ)）。起動時も、チューニング用のパラメータの値（config の値か、起動時に与えた値）を同じ検査に通し、範囲外なら例外で止める。それ以外の config のキー（`N`、`resolution`、`control_rate` など）は検査していない |
+| NaN の指令がローパスに残り続ける | `MPCController._control()` の `self._last_acc + (acc - self._last_acc) * ...`、`self._last_u[1] + ...` | 加速度と舵角のローパスは前回の値を入力にするので、NaN が 1 回入ると、ゲインが 1.0 でも NaN のまま戻らない。移植した C++ 版では、odometry の x を 1 周期だけ NaN にすると、舵角と加速度の指令がその後ずっと NaN になった（OSQP のステータスは `solved`、ログなし。`MpcController::run` を直接呼ぶ実験で 40 周期目まで）。Python 版は式が同じことをコードで確認しただけで、実行しては未確認 | 指令に NaN か無限大があれば、停止指令（速度 0、加速度 `a_min`、舵角は前回のまま）に置き換えて WARN を出し、置き換えた後の値を前回の指令として覚える。odometry の値そのものは検査していない（`Mpc` は NaN の位置で 1 回解き、前回の解に NaN が残るので次の周期の速度も NaN になる。停止指令は 2 周期続き、その次の周期から戻る。障害物回避が有効なときの NaN の位置は未確認） |
 | 地図の端の障害物で止まる | `Map.add_obstacles()` | 障害物を描く正方形が地図の端にかかると numpy のスライスと mask の形が合わず `IndexError` になる | 移植時から、地図内の部分だけ描く |
 
 ### Python 版だけのもの

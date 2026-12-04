@@ -4,8 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,9 +58,15 @@ public:
     const double vehicle_speed, const bool control_enabled = true,
     const double lateral_offset = 0.0)
   {
+    return run_with_odometry(
+      make_odometry(vehicle_x, path_y + lateral_offset, vehicle_yaw, vehicle_speed),
+      control_enabled);
+  }
+
+  ControlResult run_with_odometry(
+    const nav_msgs::msg::Odometry & odometry, const bool control_enabled = true)
+  {
     stamp_ns_ += control_period_ns;
-    const auto odometry =
-      make_odometry(vehicle_x, path_y + lateral_offset, vehicle_yaw, vehicle_speed);
     return controller_->run(odometry, trajectory_, rclcpp::Time(stamp_ns_), control_enabled);
   }
 
@@ -447,6 +455,80 @@ TEST(MpcController, LowPassGainUpdatesAreUsedInNextCycle)
   ASSERT_NE(actual.mpc.steering, 0.0);
   EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, expected_acceleration);
   EXPECT_FLOAT_EQ(actual.command_raw.lateral.steering_tire_angle, 0.0F);
+}
+
+std::size_t count_messages(const ControlResult & result, const LogMessageKind kind)
+{
+  return static_cast<std::size_t>(std::count_if(
+    result.log_messages.begin(), result.log_messages.end(),
+    [kind](const LogMessage & m) { return m.kind == kind; }));
+}
+
+bool is_finite(const autoware_auto_control_msgs::msg::AckermannControlCommand & command)
+{
+  return std::isfinite(command.longitudinal.speed) &&
+         std::isfinite(command.longitudinal.acceleration) &&
+         std::isfinite(command.lateral.steering_tire_angle);
+}
+
+TEST(MpcController, NanPositionOfOdometryGivesStopCommand)
+{
+  // With a NaN position the steering of the MPC is NaN (OSQP still reports "solved"). The command
+  // of that cycle is the stop command: velocity 0, a_min and the steering of the previous cycle.
+  Driver driver(make_default_config(), cruise_velocity);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const ControlResult previous = driver.run(cruise_velocity, true, offset_to_left);
+  const float expected_steering = previous.command_raw.lateral.steering_tire_angle;
+  ASSERT_NE(expected_steering, 0.0F);
+
+  const ControlResult actual =
+    driver.run_with_odometry(make_odometry(nan, path_y, vehicle_yaw, cruise_velocity));
+
+  ASSERT_TRUE(std::isnan(actual.mpc.steering));
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.speed, 0.0F);
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, static_cast<float>(a_min));
+  EXPECT_FLOAT_EQ(actual.command_raw.lateral.steering_tire_angle, expected_steering);
+  EXPECT_TRUE(is_finite(actual.command));
+  EXPECT_EQ(count_messages(actual, LogMessageKind::CommandNotFinite), 1U);
+}
+
+TEST(MpcController, NanVelocityOfOdometryGivesStopCommand)
+{
+  // The acceleration command is made from the velocity of the odometry, so it would be NaN.
+  Driver driver(make_default_config(), cruise_velocity);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  driver.run(cruise_velocity);
+
+  const ControlResult actual = driver.run(nan);
+
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.speed, 0.0F);
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, static_cast<float>(a_min));
+  EXPECT_TRUE(is_finite(actual.command));
+  EXPECT_EQ(count_messages(actual, LogMessageKind::CommandNotFinite), 1U);
+}
+
+TEST(MpcController, CommandsAreNormalAgainAfterNanInOdometry)
+{
+  // One odometry with a NaN position must not stay in the commands: the previous steering and
+  // acceleration are the inputs of the low-pass filters, which would keep a NaN for ever. The
+  // velocity of the MPC is still NaN in the next cycle (from its previous solution), so the
+  // commands are checked from the cycle after it.
+  Driver driver(make_default_config(), cruise_velocity);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  driver.run(cruise_velocity, true, offset_to_left);
+  driver.run_with_odometry(make_odometry(nan, path_y, vehicle_yaw, cruise_velocity));
+  const int cycles_after_nan = 5;
+
+  for (int cycle = 1; cycle <= cycles_after_nan; ++cycle) {
+    const ControlResult actual = driver.run(cruise_velocity, true, offset_to_left);
+
+    EXPECT_TRUE(is_finite(actual.command)) << "cycle " << cycle;
+    EXPECT_TRUE(is_finite(actual.command_raw)) << "cycle " << cycle;
+    if (cycle >= 2) {
+      EXPECT_GT(actual.command.longitudinal.speed, 0.0F) << "cycle " << cycle;
+      EXPECT_EQ(count_messages(actual, LogMessageKind::CommandNotFinite), 0U) << "cycle " << cycle;
+    }
+  }
 }
 
 }  // namespace
