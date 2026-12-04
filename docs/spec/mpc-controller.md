@@ -482,7 +482,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats`・`tuning` の単体テスト |
 | `test_closed_loop` | `Mpc` の指令でキネマティックなバイシクルモデルを動かし、その位置を次の周期の入力にする閉ループ。直線の横にいる車両が経路に近づくことと、円の経路を 2 周以上まわり続けることを確かめる。今の重みでは、方位の重みが横ずれの 30 倍あるので経路への戻りは遅く（0.5 m のずれが約 6 m で 0.33 m）、円（半径 5 m）では内側に約 0.5 m 入ったまま周回する（この入り込みは向きの重み `Q[1]` で変わり（1/10 で約 0.24 m、10 倍で約 1.07 m）、時間の重み `Q[2]` を変えてもほとんど変わらない。なぜ内側に入るのかは分かっていない） |
-| `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを、2 つのコース（config・地図・trajectory）で確かめる。チューニング用のパラメータが config の値で宣言されること、範囲外の値と型の違う値が拒否されて値が変わらないこと、実行中の `v_max` の変更が指令に効くこと、起動時に与えた `v_max` が指令に効くことと範囲外なら例外になること、停止要求で速度指令が 0 まで下がり制御モード要求で再開すること、障害物回避を有効にしてコントローラを作る前に V2X が届いても起動すること（起動するかどうかだけ）も確かめる。あわせて `is_stale()` の単体テスト。`apply_tuning_parameter()`（各パラメータが自分の項目に書かれること）と `find_invalid_tuning()`（範囲外・NaN・無限大の検出）の単体テストは `test_tuning` |
+| `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを、2 つのコース（config・地図・trajectory）で確かめる。チューニング用のパラメータが config の値で宣言されること、範囲外の値と型の違う値が拒否されて値が変わらないこと、実行中の `v_max` の変更が指令に効くこと、コントローラを作る前の `v_max` の変更が作るときに使われること、範囲外の値を 1 つでも含む要求は全体が拒否されて何も変わらないこと、起動時に与えた `v_max` が指令に効くことと範囲外なら例外になること、停止要求で速度指令が 0 まで下がり制御モード要求で再開すること、障害物回避を有効にしてコントローラを作る前に V2X が届いても起動すること（起動するかどうかだけ）も確かめる。あわせて `is_stale()` の単体テスト。`apply_tuning_parameter()`（各パラメータが自分の項目に書かれること）と `find_invalid_tuning()`（範囲外・NaN・無限大の検出）の単体テストは `test_tuning` |
 
 ### Python 版との等価性（移植時）
 

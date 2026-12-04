@@ -22,6 +22,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -118,8 +119,10 @@ public:
   }
 
   // Publishes the inputs and spins until a command received after this call satisfies the
-  // condition. Returns false when no such command arrives within the timeout. each_cycle, when
-  // given, is called before each spin (to publish a request until it takes effect).
+  // condition. Returns false when no such command arrives within the timeout. The condition is
+  // called once for each received command (the latest one, when several arrive in one spin).
+  // each_cycle, when given, is called before each spin (to publish a request until it takes
+  // effect).
   bool spin_until(
     const std::function<bool(const AckermannControlCommand &)> & condition,
     const std::function<void()> & each_cycle = nullptr)
@@ -136,7 +139,13 @@ public:
         each_cycle();
       }
       executor_.spin_some(std::chrono::milliseconds(50));
-      if (received_ && condition(*received_)) {
+      if (!received_) {
+        continue;
+      }
+      // Taken out, so that the same command is not given to the condition again.
+      const AckermannControlCommand::ConstSharedPtr command = received_;
+      received_.reset();
+      if (condition(*command)) {
         return true;
       }
     }
@@ -203,6 +212,34 @@ bool is_stopped(const AckermannControlCommand & command)
 {
   return command.longitudinal.speed == 0.0F;
 }
+// Clearly above 1 m/s: reached with the v_max of the config (20 km/h), not with v_max = 3.6 km/h.
+bool is_above_one_meter_per_second(const AckermannControlCommand & command)
+{
+  return command.longitudinal.speed > 1.1F;
+}
+
+// v_max of 1 m/s as the parameter value [km/h], and the number of commands checked with it.
+constexpr double one_meter_per_second_in_kmh = 3.6;
+constexpr int n_checked_commands = 20;
+
+// Spins until n driving commands are received and returns the largest velocity command among
+// them. Returns std::nullopt when they do not arrive within the timeout.
+std::optional<float> max_speed_of_driving_commands(NodeHarness & harness, const int n)
+{
+  float max_speed = 0.0F;
+  int n_driving_commands = 0;
+  const bool received = harness.spin_until([&](const AckermannControlCommand & command) {
+    if (is_driving(command)) {
+      max_speed = std::max(max_speed, command.longitudinal.speed);
+      ++n_driving_commands;
+    }
+    return n_driving_commands >= n;
+  });
+  if (!received) {
+    return std::nullopt;
+  }
+  return max_speed;
+}
 
 class MpcControllerNodeTest : public ::testing::Test
 {
@@ -244,15 +281,11 @@ TEST_F(MpcControllerNodeTest, TuningParameterChangedAtRunTimeIsUsedByController)
   // The velocity command is above 1 m/s with the v_max of the config (20 km/h). After v_max is
   // set to 3.6 km/h, the commands are at most about 1 m/s.
   NodeHarness harness(default_course);
-  const double one_meter_per_second_in_kmh = 3.6;
-  const auto is_above_new_limit = [](const AckermannControlCommand & command) {
-    return command.longitudinal.speed > 1.1F;
-  };
   const auto is_within_new_limit = [](const AckermannControlCommand & command) {
     return command.longitudinal.speed > 0.0F &&
            command.longitudinal.speed <= one_meter_per_second_with_tolerance;
   };
-  ASSERT_TRUE(harness.spin_until(is_above_new_limit));
+  ASSERT_TRUE(harness.spin_until(is_above_one_meter_per_second));
 
   const auto result =
     harness.node().set_parameter(rclcpp::Parameter("v_max", one_meter_per_second_in_kmh));
@@ -265,20 +298,48 @@ TEST_F(MpcControllerNodeTest, TuningParameterGivenAtStartupIsUsedByController)
 {
   // The v_max of the config is 20 km/h. The node is started with v_max = 3.6 km/h (as with <param>
   // in a launch file), so the commands are at most about 1 m/s.
-  const double one_meter_per_second_in_kmh = 3.6;
   NodeHarness harness(default_course, {rclcpp::Parameter("v_max", one_meter_per_second_in_kmh)});
-  const int n_checked_commands = 20;
-  float max_speed = 0.0F;
-  int n_driving_commands = 0;
-  const auto has_driven_for_a_while = [&](const AckermannControlCommand & command) {
-    max_speed = std::max(max_speed, command.longitudinal.speed);
-    n_driving_commands += is_driving(command) ? 1 : 0;
-    return n_driving_commands >= n_checked_commands;
-  };
 
-  ASSERT_TRUE(harness.spin_until(has_driven_for_a_while));
+  const std::optional<float> max_speed = max_speed_of_driving_commands(harness, n_checked_commands);
 
-  EXPECT_LE(max_speed, one_meter_per_second_with_tolerance);
+  ASSERT_TRUE(max_speed.has_value()) << "no commands within " << timeout.count() << " s";
+  EXPECT_LE(*max_speed, one_meter_per_second_with_tolerance);
+}
+
+TEST_F(MpcControllerNodeTest, TuningParameterChangedBeforeControllerIsCreatedIsUsed)
+{
+  // Nothing has been received yet, so the controller does not exist. v_max set now (3.6 km/h
+  // instead of the 20 km/h of the config) is used when the controller is created.
+  NodeHarness harness(default_course);
+
+  const auto result =
+    harness.node().set_parameter(rclcpp::Parameter("v_max", one_meter_per_second_in_kmh));
+  const std::optional<float> max_speed = max_speed_of_driving_commands(harness, n_checked_commands);
+
+  EXPECT_TRUE(result.successful);
+  ASSERT_TRUE(max_speed.has_value()) << "no commands within " << timeout.count() << " s";
+  EXPECT_LE(*max_speed, one_meter_per_second_with_tolerance);
+}
+
+TEST_F(MpcControllerNodeTest, RequestWithOneInvalidParameterChangesNothing)
+{
+  // v_max = 3.6 km/h is valid, but it comes in one request with a negative ay_max. The request is
+  // rejected as a whole: the controller keeps the v_max of the config (20 km/h), with which the
+  // velocity command goes above 1 m/s.
+  NodeHarness harness(default_course);
+  ASSERT_TRUE(harness.spin_until(is_above_one_meter_per_second));
+  const double negative_ay_max = -1.0;
+
+  const auto result = harness.node().set_parameters_atomically(
+    {rclcpp::Parameter("v_max", one_meter_per_second_in_kmh),
+     rclcpp::Parameter("ay_max", negative_ay_max)});
+  const std::optional<float> max_speed = max_speed_of_driving_commands(harness, n_checked_commands);
+
+  EXPECT_FALSE(result.successful);
+  EXPECT_DOUBLE_EQ(harness.node().get_parameter("v_max").as_double(), 20.0);
+  EXPECT_DOUBLE_EQ(harness.node().get_parameter("ay_max").as_double(), 6.5);
+  ASSERT_TRUE(max_speed.has_value()) << "no commands within " << timeout.count() << " s";
+  EXPECT_GT(*max_speed, 1.1F);
 }
 
 TEST_F(MpcControllerNodeTest, InvalidTuningParameterAtStartupStopsTheNode)

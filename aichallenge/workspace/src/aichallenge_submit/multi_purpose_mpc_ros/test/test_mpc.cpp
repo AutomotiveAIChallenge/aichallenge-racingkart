@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace multi_purpose_mpc_ros
 {
@@ -61,6 +62,17 @@ MpcParams make_params()
   return p;
 }
 
+// Map whose band is narrow (1.05 m on each side of the path) up to x = 6 m and wide (2.05 m)
+// after it. The straight path has the waypoints 0 ... 5 (x = 3.0 ... 5.5) in the narrow part.
+OccupancyGridMap make_map_narrow_at_start()
+{
+  return test::make_map(
+    test::large_map_cells, test::large_map_cells, [](const double x, const double y) {
+      const double half_width = (x < 6.0) ? 1.05 : 2.05;
+      return std::abs(y - path_y) <= half_width;
+    });
+}
+
 // Straight path in the band map, and the vehicle at `pose`.
 struct Fixture
 {
@@ -111,11 +123,7 @@ TEST(Mpc, OpenPathNearEndUsesBoundsOfLastWaypoint)
   // The band is narrower around the first waypoints (x < 6). Near the end, the waypoint after the
   // first one of the horizon (17 + 2 + 1 = 20) is beyond the last waypoint (19) and must stay at
   // the last waypoint instead of going back to the start.
-  const OccupancyGridMap map = test::make_map(
-    test::large_map_cells, test::large_map_cells, [](const double x, const double y) {
-      const double half_width = (x < 6.0) ? 1.05 : 2.05;
-      return std::abs(y - path_y) <= half_width;
-    });
+  const OccupancyGridMap map = make_map_narrow_at_start();
   ReferencePath path = *make_straight_path(map);
   VehicleState state;
   state.pose = pose_near_end;
@@ -136,8 +144,10 @@ TEST(Mpc, OpenPathNearEndUsesBoundsOfLastWaypoint)
 
 TEST(Mpc, HorizonOnCircularPathContinuesAcrossSeam)
 {
-  // The vehicle is on the last waypoint, so the whole horizon is after the seam. Every step of
-  // the prediction stays on the circle (its radius is 0.992 x 5 m after the smoothing).
+  // The vehicle is on the last waypoint, so the whole horizon is after the seam. The waypoints
+  // are 5 degrees apart on the circle (72 waypoints, radius 0.992 x 5 m after the smoothing), and
+  // the horizon starts wp_id_offset = 2 waypoints ahead of the vehicle. The prediction has the
+  // steps 2, 3 and 4, so it goes on along the circle 20, 25 and 30 degrees ahead of the vehicle.
   const OccupancyGridMap map = test::make_open_map();
   const ReferencePath path = *test::make_circle_path(map);
   const Waypoint & last = path.waypoints().back();
@@ -145,13 +155,26 @@ TEST(Mpc, HorizonOnCircularPathContinuesAcrossSeam)
   state.pose = Pose2d{last.x, last.y, last.psi};
   state.wp_id = path.size() - 1;
   Mpc mpc(make_params());
+  const double circle_center = 10.0;  // x and y
+  const double radius = 0.992 * test::circle_radius;
+  const double angle_of_vehicle = std::atan2(last.y - circle_center, last.x - circle_center);
+  const double angle_between_waypoints = 2.0 * pi / test::circle_points;
+  const std::vector<int> predicted_steps{2, 3, 4};
+  const double max_distance = 0.1;  // the waypoints are 0.44 m apart
 
   const MpcResult actual = mpc.compute_control(path, map, state);
 
   ASSERT_TRUE(actual.solved);
   ASSERT_TRUE(actual.prediction.has_value());
-  for (const Point2d & p : *actual.prediction) {
-    EXPECT_NEAR(std::hypot(p.x - 10.0, p.y - 10.0), 0.992 * test::circle_radius, 0.05);
+  ASSERT_EQ(actual.prediction->size(), predicted_steps.size());
+  for (std::size_t i = 0; i < predicted_steps.size(); ++i) {
+    const double angle =
+      angle_of_vehicle + (wp_id_offset + predicted_steps[i]) * angle_between_waypoints;
+    const double expected_x = circle_center + radius * std::cos(angle);
+    const double expected_y = circle_center + radius * std::sin(angle);
+    const Point2d & p = (*actual.prediction)[i];
+    EXPECT_LT(std::hypot(p.x - expected_x, p.y - expected_y), max_distance)
+      << "step " << predicted_steps[i];
   }
 }
 
@@ -411,15 +434,28 @@ TEST(Mpc, SolutionWithoutConvergenceIsUsedAndReported)
 
 TEST(Mpc, WpIdOffsetIsAppliedOncePerCycle)
 {
-  // The problem is built 6 times (the first solve and 5 relaxed ones), but the horizon starts
-  // wp_id_offset waypoints ahead only once: 2 + 2.
-  Fixture f(pose_outside_bounds);
+  // The problem is built 6 times (the first solve and 5 relaxed ones), and every time the horizon
+  // starts wp_id_offset waypoints ahead of the vehicle: at 2 + 2 = 4, not farther with each solve.
+  // The last QP shows it: the bounds of e_y_1 are those of the waypoint 5 (the one after the start
+  // of the horizon), which is in the narrow part of the map. With the offset added twice they
+  // would be those of the waypoint 7 in the wide part.
+  const OccupancyGridMap map = make_map_narrow_at_start();
+  const ReferencePath path = *make_straight_path(map, 3.0, 3.0);
+  VehicleState state;
+  state.pose = pose_outside_bounds;
+  state.wp_id = find_closest_waypoint(path, state.pose.x, state.pose.y);
   Mpc mpc(make_params());
   const int expected_wp_id = start_wp_id + wp_id_offset;
+  const Waypoint & narrow_wp = path.get_waypoint(expected_wp_id + 1);
+  const Waypoint & wide_wp = path.get_waypoint(expected_wp_id + wp_id_offset + 1);
+  ASSERT_LT(narrow_wp.ub, wide_wp.ub);
 
-  const MpcResult actual = mpc.compute_control(f.path, f.map, f.state);
+  const MpcResult actual = mpc.compute_control(path, map, state);
 
+  ASSERT_EQ(actual.setup_count, 6);
   EXPECT_EQ(actual.horizon_start_wp_id, expected_wp_id);
+  EXPECT_NEAR(actual.problem.u[e_y_1_bound_row], narrow_wp.ub, 1e-12);
+  EXPECT_NEAR(actual.problem.l[e_y_1_bound_row], narrow_wp.lb, 1e-12);
 }
 
 }  // namespace

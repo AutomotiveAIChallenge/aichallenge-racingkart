@@ -82,7 +82,7 @@ colcon test --packages-select multi_purpose_mpc_ros --ctest-args -R test_geometr
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats`・`tuning` の単体テスト |
 | `test_closed_loop` | `Mpc` と簡単な車両モデルの閉ループ（直線の横から経路に近づくこと、円の経路をまわり続けること） |
-| `test_mpc_controller_node` | ノードの結合テスト（ROS 2 を起動し、2 つのコースで `/control/command/control_cmd` が出ること、範囲外のパラメータの拒否、実行中のパラメータ変更、起動時に与えたパラメータ、停止要求と再開を確かめる）と、入力の古さの判定（`is_stale()`）の単体テスト |
+| `test_mpc_controller_node` | ノードの結合テスト（ROS 2 を起動し、2 つのコースで `/control/command/control_cmd` が出ること、範囲外のパラメータの拒否（範囲外の値を 1 つでも含む要求は全体を拒否）、実行中のパラメータ変更、コントローラを作る前のパラメータ変更、起動時に与えたパラメータ、停止要求と再開を確かめる）と、入力の古さの判定（`is_stale()`）の単体テスト |
 
 - `test/test_v2x_vehicle_tracker.py`（Python 版の pytest）は CMake に登録しておらず、`colcon test` では実行されません。
 
