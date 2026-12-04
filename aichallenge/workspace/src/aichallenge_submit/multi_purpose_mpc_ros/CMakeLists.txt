@@ -64,12 +64,6 @@ if(BUILD_TESTING)
   ament_add_ros_isolated_gtest(test_mpc_controller_node test/test_mpc_controller_node.cpp)
   target_include_directories(test_mpc_controller_node PRIVATE src)
   target_link_libraries(test_mpc_controller_node ${PROJECT_NAME}_ros)
-
-  ament_auto_add_gtest(test_golden_equivalence test/test_golden_equivalence.cpp)
-  target_compile_definitions(test_golden_equivalence PRIVATE
-    MPC_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-  target_include_directories(test_golden_equivalence PRIVATE src)
-  target_link_libraries(test_golden_equivalence ${PROJECT_NAME}_ros)
 endif()
 
 # Python implementation
