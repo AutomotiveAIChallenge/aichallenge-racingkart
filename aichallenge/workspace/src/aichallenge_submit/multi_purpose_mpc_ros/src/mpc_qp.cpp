@@ -12,7 +12,7 @@
 // above it in this order.
 //   check_input_sizes()         checks the sizes of the inputs
 //   linearize_along_path()      the linearized model and the references of each step (Step)
-//   make_cost()                 the cost: P and q
+//   make_cost()                 the cost: P and q (the target of e_y is chosen here)
 //   constraint_matrix()         the constraint matrix A
 //   set_dynamics_bounds()       l and u of the dynamics (equalities)
 //   set_state_bounds()          l and u of the lateral position e_y (the path bounds)
@@ -208,8 +208,9 @@ struct Cost
   std::vector<double> q;
 };
 
-// P = diag(Q, ..., Q, QN, R, ..., R) and q = -P [xr; ur]. The reference xr is the middle of the
-// path bounds for e_y_1 ... e_y_N and 0 for the other states; ur is the reference of each step.
+// P = diag(Q, ..., Q, QN, R, ..., R) and q = -P [xr; ur]. The reference xr of e_y_1 ... e_y_N is
+// the middle of the path bounds, or 0 (the reference path) when follow_center_of_drivable_area is
+// false. It is 0 for the other states; ur is the reference of each step.
 Cost make_cost(
   const QpParams & params, const QpInputs & inputs, const QpLayout & layout,
   const std::vector<Step> & steps)
@@ -221,7 +222,7 @@ Cost make_cost(
     for (std::size_t i = 0; i < n_states; ++i) {
       p_entries.push_back(entry(layout.state(n, i), layout.state(n, i), weights[i]));
     }
-    if (n >= 1) {
+    if (n >= 1 && params.follow_center_of_drivable_area) {
       const double e_y_ref = (inputs.path_bounds.lb[n - 1] + inputs.path_bounds.ub[n - 1]) / 2;
       q[layout.state(n, StateIndex::e_y)] = -weights[StateIndex::e_y] * e_y_ref;
     }

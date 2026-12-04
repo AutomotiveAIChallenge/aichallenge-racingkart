@@ -57,6 +57,9 @@ struct MpcControllerConfig
   int wp_id_offset{0};
   // true: the speed limit of each step uses the largest predicted curvature of the later steps.
   bool use_max_kappa_pred{true};
+  // Target of the lateral position. true: the center of the drivable area. false: the reference
+  // path.
+  bool follow_center_of_drivable_area{true};
 
   // v2x_obstacle_avoidance.vehicle_radius: radius of the obstacle drawn for another vehicle [m].
   double vehicle_radius{0.5};

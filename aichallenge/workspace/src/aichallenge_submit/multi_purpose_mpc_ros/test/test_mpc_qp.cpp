@@ -220,6 +220,23 @@ TEST_F(BuildQpTest, LateralBoundsAreThePathBoundsAndReferenceIsTheirMiddle)
   }
 }
 
+TEST_F(BuildQpTest, ReferenceIsThePathWhenNotFollowingCenterOfDrivableArea)
+{
+  // The bounds stay the path bounds, but the target of e_y is 0 (the reference path): the linear
+  // cost of e_y_n is 0 for every step.
+  QpParams params = make_params();
+  params.follow_center_of_drivable_area = false;
+  ASSERT_NE(bound_ub + bound_lb, 0.0);
+
+  const QpProblem actual = build_qp(*path_, params, make_inputs());
+
+  for (std::size_t n = 1; n <= layout.horizon; ++n) {
+    EXPECT_DOUBLE_EQ(actual.l[e_y_bound_row(n)], bound_lb) << "step " << n;
+    EXPECT_DOUBLE_EQ(actual.u[e_y_bound_row(n)], bound_ub) << "step " << n;
+    EXPECT_DOUBLE_EQ(actual.q[layout.state(n, StateIndex::e_y)], 0.0) << "step " << n;
+  }
+}
+
 TEST_F(BuildQpTest, MaxKappaPredLooksBeyondHorizon)
 {
   // Mpc passes more predicted values than the horizon after a longer horizon; with

@@ -40,6 +40,9 @@ mpc:
   steer_low_pass_gain: 1.0
   wp_id_offset: 2
   use_max_kappa_pred: true
+  # Target of the lateral position. true: the center of the drivable area (the width of the road
+  # without the obstacles). false: the reference path (the trajectory) itself.
+  follow_center_of_drivable_area: true
 
 
   ## ---------- 究極 ------------- ##

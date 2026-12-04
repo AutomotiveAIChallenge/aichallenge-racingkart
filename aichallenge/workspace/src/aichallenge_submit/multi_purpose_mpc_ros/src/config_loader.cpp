@@ -93,6 +93,7 @@ LoadedConfig load_config(const std::string & config_path, const bool use_obstacl
   c.steer_low_pass_gain = get(mpc, "steer_low_pass_gain").as<double>();
   c.wp_id_offset = get(mpc, "wp_id_offset").as<int>();
   c.use_max_kappa_pred = get(mpc, "use_max_kappa_pred").as<bool>();
+  c.follow_center_of_drivable_area = get(mpc, "follow_center_of_drivable_area").as<bool>();
 
   const YAML::Node v2x = get(root, "v2x_obstacle_avoidance");
   c.vehicle_radius = get(v2x, "vehicle_radius").as<double>();

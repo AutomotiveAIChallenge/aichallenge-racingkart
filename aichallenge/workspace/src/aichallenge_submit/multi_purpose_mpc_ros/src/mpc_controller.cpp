@@ -43,6 +43,7 @@ MpcParams create_mpc_params(const MpcControllerConfig & config)
   params.wp_id_offset = config.wp_id_offset;
   params.use_obstacle_avoidance = config.use_obstacle_avoidance;
   params.qp.use_max_kappa_pred = config.use_max_kappa_pred;
+  params.qp.follow_center_of_drivable_area = config.follow_center_of_drivable_area;
   params.wheel_base = config.wheel_base;
   params.vehicle_width = config.vehicle_width;
   params.control_period = 1.0 / config.control_rate;
