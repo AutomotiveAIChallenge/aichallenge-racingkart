@@ -80,13 +80,33 @@ colcon test --packages-select multi_purpose_mpc_ros --ctest-args -R test_geometr
 
 | テスト | 内容 |
 |---|---|
-| `test_<クラス名>`（`test_geometry`、`test_mpc_solver` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats` の単体テスト |
-| `test_golden_equivalence` | Python 版から作った golden データ（`test/data/golden/`）との等価性テスト |
-| `test_mpc_controller_node` | ノードの結合テスト（ROS 2 を起動し、`/control/command/control_cmd` が出ることを確かめる） |
+| `test_<クラス名>`（`test_geometry`、`test_mpc` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats`・`tuning` の単体テスト |
+| `test_closed_loop` | `Mpc` と簡単な車両モデルの閉ループ（直線の横から経路に近づくこと、円の経路をまわり続けること） |
+| `test_mpc_controller_node` | ノードの結合テスト（ROS 2 を起動し、2 つのコースで `/control/command/control_cmd` が出ること、範囲外のパラメータの拒否、実行中のパラメータ変更、起動時に与えたパラメータ、停止要求と再開を確かめる）と、入力の古さの判定（`is_stale()`）の単体テスト |
 
-- `KnownIssue_` で始まるテストは、Python 版から引き継いだ既知の問題の現在の挙動を固定しています。問題を直すときは、テストも一緒に書き換えます。
-- golden データは 1 シナリオだけ commit しています。作り直し方と、ほかのシナリオも含めた全シナリオでのテスト（`generate_golden.py --all` と環境変数 `MPC_GOLDEN_DIR`）は [docs/spec/mpc-controller.md](../../../../../docs/spec/mpc-controller.md) の「Python 版との等価性（golden）」を参照。
 - `test/test_v2x_vehicle_tracker.py`（Python 版の pytest）は CMake に登録しておらず、`colcon test` では実行されません。
+
+## コードの読み方（C++ 版）
+
+C++ 版のソースは `src/` にあります。1 制御周期の処理は、次の順に読むと流れを追えます。
+
+| 順 | ファイルと関数 | 内容 |
+|---|---|---|
+| 1 | `mpc_controller_node.cpp` の `MpcControllerNode::on_timer()` | ROS 2 ノード。odometry と trajectory を受け取り、タイマーで 1 周期分の処理を呼んで、指令を publish する |
+| 2 | `mpc_controller.cpp` の `MpcController::run()` | 1 周期の処理。参照経路の更新、障害物の反映、車両の状態の更新、MPC の計算、指令への仕上げ（`shape_command()`） |
+| 3 | `mpc.cpp` の `Mpc::compute_control()` | MPC の本体。QP を作って解き、解けないときは安全マージンを緩めて解き直す。それでも解けなければ前回の解を使う |
+| 4 | `mpc_qp.cpp` の `build_qp()` | QP（コスト P・q と、制約 A・l・u）の組み立て。変数と制約の並びは `mpc_qp.hpp` のコメントにある |
+| 5 | `spatial_bicycle_model.cpp` の `linearize()` | 車両モデル（経路に沿った状態 e_y・e_ψ・t）とその線形化。用語は `spatial_bicycle_model.hpp` の先頭にある |
+| 6 | `path_constraints.cpp` の `simple_path_bounds()` | 横位置の上下限（経路制約）。障害物回避を使うときは `obstacle_path_bounds()` |
+| 7 | `osqp_solver.cpp` の `solve_qp()` | OSQP で QP を解く |
+
+そのほかのファイルは、必要になったときに読めば足ります。
+
+- `reference_path.cpp`：trajectory から waypoint（位置・向き・曲率・道幅・速度）を作る。
+- `tuning.cpp`：`ros2 param set` で変えられるパラメータの宣言・反映・値の検査。パラメータを足すときはここを直す。
+- `config_loader.cpp`：config.yaml と地図の読み込み。
+- `message_conversion.cpp`：ROS メッセージと MPC の型の変換。
+- `occupancy_grid_map.cpp`、`geometry.cpp`、`v2x_vehicle_tracker.cpp`：地図、幾何の補助関数、V2X の他車両の追跡。
 
 ## design
 
