@@ -209,8 +209,8 @@ struct Cost
 };
 
 // P = diag(Q, ..., Q, QN, R, ..., R) and q = -P [xr; ur]. The reference xr of e_y_1 ... e_y_N is
-// the middle of the path bounds, or 0 (the reference path) when follow_center_of_drivable_area is
-// false. It is 0 for the other states; ur is the reference of each step.
+// 0 (the reference path), or the middle of the path bounds when follow_center_of_drivable_area
+// is true. It is 0 for the other states; ur is the reference of each step.
 Cost make_cost(
   const QpParams & params, const QpInputs & inputs, const QpLayout & layout,
   const std::vector<Step> & steps)

@@ -199,13 +199,14 @@ TEST_F(BuildQpTest, SteeringRateBoundsAreMaxSteeringRateTimesStepTime)
   }
 }
 
-TEST_F(BuildQpTest, LateralBoundsAreThePathBoundsAndReferenceIsTheirMiddle)
+TEST_F(BuildQpTest, LateralBoundsAreThePathBoundsAndReferenceIsThePath)
 {
-  // e_y_0 is fixed to the initial state; e_y_1 ... e_y_N are bounded by the path bounds, and the
-  // linear cost of e_y_n is -Q[0] * (middle of the bounds) for n = 1 ... N - 1.
+  // e_y_0 is fixed to the initial state; e_y_1 ... e_y_N are bounded by the path bounds. The
+  // target of e_y is 0 (the reference path), so the linear cost of e_y_n is 0 for every step,
+  // although the middle of the bounds is not 0.
   QpInputs inputs = make_inputs();
   inputs.initial_state.e_y = 0.3;
-  const double expected_cost = -q_e_y * (bound_ub + bound_lb) / 2;
+  ASSERT_NE(bound_ub + bound_lb, 0.0);
 
   const QpProblem actual = build_qp(*path_, make_params(), inputs);
 
@@ -214,26 +215,21 @@ TEST_F(BuildQpTest, LateralBoundsAreThePathBoundsAndReferenceIsTheirMiddle)
   for (std::size_t n = 1; n <= layout.horizon; ++n) {
     EXPECT_DOUBLE_EQ(actual.l[e_y_bound_row(n)], bound_lb) << "step " << n;
     EXPECT_DOUBLE_EQ(actual.u[e_y_bound_row(n)], bound_ub) << "step " << n;
-  }
-  for (std::size_t n = 1; n < layout.horizon; ++n) {
-    EXPECT_DOUBLE_EQ(actual.q[layout.state(n, StateIndex::e_y)], expected_cost) << "step " << n;
+    EXPECT_DOUBLE_EQ(actual.q[layout.state(n, StateIndex::e_y)], 0.0) << "step " << n;
   }
 }
 
-TEST_F(BuildQpTest, ReferenceIsThePathWhenNotFollowingCenterOfDrivableArea)
+TEST_F(BuildQpTest, ReferenceIsTheMiddleOfTheBoundsWhenFollowingCenterOfDrivableArea)
 {
-  // The bounds stay the path bounds, but the target of e_y is 0 (the reference path): the linear
-  // cost of e_y_n is 0 for every step.
+  // The linear cost of e_y_n is -Q[0] * (middle of the bounds) for n = 1 ... N - 1.
   QpParams params = make_params();
-  params.follow_center_of_drivable_area = false;
-  ASSERT_NE(bound_ub + bound_lb, 0.0);
+  params.follow_center_of_drivable_area = true;
+  const double expected_cost = -q_e_y * (bound_ub + bound_lb) / 2;
 
   const QpProblem actual = build_qp(*path_, params, make_inputs());
 
-  for (std::size_t n = 1; n <= layout.horizon; ++n) {
-    EXPECT_DOUBLE_EQ(actual.l[e_y_bound_row(n)], bound_lb) << "step " << n;
-    EXPECT_DOUBLE_EQ(actual.u[e_y_bound_row(n)], bound_ub) << "step " << n;
-    EXPECT_DOUBLE_EQ(actual.q[layout.state(n, StateIndex::e_y)], 0.0) << "step " << n;
+  for (std::size_t n = 1; n < layout.horizon; ++n) {
+    EXPECT_DOUBLE_EQ(actual.q[layout.state(n, StateIndex::e_y)], expected_cost) << "step " << n;
   }
 }
 
@@ -367,9 +363,11 @@ TEST_F(BuildQpTest, ConstraintMatrixHasNoOtherEntries)
 
 TEST_F(BuildQpTest, CostWeightsAreStateTerminalAndInputWeights)
 {
-  // P = diag(Q x N, QN, R x N); R[1] = 0 is not stored, so its diagonal is 0. The linear cost of
-  // the terminal e_y is -QN[0] * (middle of the last bounds).
-  const QpParams params = make_params();
+  // P = diag(Q x N, QN, R x N); R[1] = 0 is not stored, so its diagonal is 0. With the center of
+  // the drivable area as the target, the linear cost of the terminal e_y is -QN[0] * (middle of
+  // the last bounds).
+  QpParams params = make_params();
+  params.follow_center_of_drivable_area = true;
   std::vector<double> expected_diagonal;
   for (int n = 0; n < horizon; ++n) {
     expected_diagonal.insert(expected_diagonal.end(), params.q.begin(), params.q.end());

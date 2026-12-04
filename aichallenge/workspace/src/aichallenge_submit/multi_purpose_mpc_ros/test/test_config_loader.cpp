@@ -45,7 +45,7 @@ mpc:
   steer_low_pass_gain: 0.92
   wp_id_offset: 4
   use_max_kappa_pred: false
-  follow_center_of_drivable_area: false
+  follow_center_of_drivable_area: true
 v2x_obstacle_avoidance:
   vehicle_radius: 0.51
   v_max_safety: 30.1
@@ -125,7 +125,7 @@ TEST(ConfigLoader, EachKeyIsReadIntoItsField)
   EXPECT_DOUBLE_EQ(c.steer_low_pass_gain, 0.92);
   EXPECT_EQ(c.wp_id_offset, 4);
   EXPECT_FALSE(c.use_max_kappa_pred);
-  EXPECT_FALSE(c.follow_center_of_drivable_area);
+  EXPECT_TRUE(c.follow_center_of_drivable_area);
   EXPECT_DOUBLE_EQ(c.vehicle_radius, 0.51);
   EXPECT_DOUBLE_EQ(c.v_max_safety, 30.1);
   EXPECT_DOUBLE_EQ(c.position_jump_threshold, 5.1);

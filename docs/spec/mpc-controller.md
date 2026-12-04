@@ -134,7 +134,7 @@ config は、ノードが自前でファイル（config.yaml）を読んでい�
 | `mpc.accel_low_pass_gain` / `mpc.steer_low_pass_gain` | 加速度 / 舵角の一次ローパスのゲイン（1.0 でフィルタなし） |
 | `mpc.wp_id_offset` | 制御遅れを考慮して、QP の起点にする waypoint を先にずらす数 |
 | `mpc.use_max_kappa_pred` | 速度上限の計算に、n 以降の最大曲率を使うか |
-| `mpc.follow_center_of_drivable_area` | 横位置の目標。true（既定）なら走行可能領域の中央（経路制約の中央）、false なら参照経路（trajectory）そのもの。C++ 版だけが使う（Python 版はこのキーを読み飛ばし、常に中央を目標にする） |
+| `mpc.follow_center_of_drivable_area` | 横位置の目標。false（既定）なら参照経路（trajectory）そのもの、true なら走行可能領域の中央（経路制約の中央）。C++ 版だけが使う（Python 版はこのキーを読み飛ばし、常に中央を目標にする） |
 | `v2x_obstacle_avoidance.vehicle_radius` | 他車両を表す円の半径 [m] |
 | `v2x_obstacle_avoidance.v_max_safety` | 推定速度の上限 [m/s]（超えたら 0 扱い） |
 | `v2x_obstacle_avoidance.position_jump_threshold` | 位置の跳びとみなす距離 [m] |
@@ -318,7 +318,7 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 
 ### コスト
 
-- 状態：Σ (x_n − x_ref,n)ᵀ Q (x_n − x_ref,n) + 終端 QN。e_y の目標値は、既定では参照線（0）ではなく、**走行可能幅の中央 (lb_n + ub_n) / 2**（元実装からの作りで、trajectory を横に動かしても走る位置はほとんど変わらない）。C++ 版は `follow_center_of_drivable_area: false` で目標を参照線（0）にできる。その場合も e_y は経路制約の中に制限されるので、trajectory が道路の端から安全マージンより近い所では trajectory まで寄れない。false での走行は簡単な車両モデルの閉ループで確かめただけで、AWSIM と障害物回避ありでは未確認。
+- 状態：Σ (x_n − x_ref,n)ᵀ Q (x_n − x_ref,n) + 終端 QN。e_y の目標値は、C++ 版の既定（`follow_center_of_drivable_area: false`）では**参照線（0）**。この場合も e_y は経路制約の中に制限されるので、trajectory が道路の端から安全マージンより近い所では trajectory まで寄れない。`true` にすると**走行可能幅の中央 (lb_n + ub_n) / 2** が目標になる（元実装と Python 版の作り。trajectory を横に動かしても走る位置はほとんど変わらない）。既定（false）での走行は簡単な車両モデルの閉ループで確かめただけで（2 つのコースで解けない周期なし、trajectory からの横ずれは最大 0.57〜0.72 m）、AWSIM と障害物回避ありでは未確認。
 - 入力：Σ (u_n − u_ref,n)ᵀ R (u_n − u_ref,n)。u_ref = [v_ref, κ_ref]（waypoint の参照速度と曲率）。
 
 ### 求解後の処理
@@ -442,7 +442,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | config の `v2x_obstacle_avoidance` 節 | 常に必須 | 障害物回避が有効なときだけ読む |
 | 古い入力 | odometry と trajectory の stamp が 10 秒より古ければ WARN を出す（制御は続ける） | 確かめない |
 | OSQP が収束しないまま返した解 | 使い、WARN を出す | OSQP のステータスを見ない（何も出さない） |
-| 横位置の目標 | config の `follow_center_of_drivable_area` で、走行可能領域の中央（既定）か参照経路かを選べる | 常に走行可能領域の中央 |
+| 横位置の目標 | 参照経路（既定）。config の `follow_center_of_drivable_area: true` で、走行可能領域の中央も選べる | 常に走行可能領域の中央 |
 
 | 項目 | C++ 版 | Python 版 |
 |---|---|---|
@@ -505,6 +505,7 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 舵角速度の制限を曲率の差にそのまま適用 | `build_qp()`（`set_steering_rate_bounds`） / `MPC._init_problem()` の `steering_rate_matrix` | QP の変数は曲率 κ なのに、上下限は舵角速度 × 時間（C++ 版はステップの所要時間、Python 版は Ts）。正しくは Δδ / (L cos²δ) で、舵角がほぼ 0 のときは約 9% 緩く、最大舵角（32°）では約 22% 厳しい |
 | `R[1] = 0` だと直線で舵が振れる | `config.yaml`、`config_kashiwanoha.yaml` の `mpc.R` | `R[1]` が 0 だと曲率にコストがなく、舵の振れを抑えるものがない。AWSIM のデフォルトのコースで、QP の曲率の変化の上限をステップの所要時間に直した後、直線（特に 2 周目のスタート地点付近）をまっすぐ走れずに蛇行するようになった。直す前は、厳しすぎる上限（1 ステップあたりの曲率の変化が約 1/5）が舵の振れを抑えていて、`R[1] = 0` でもこの蛇行は出なかった（直す前の commit に戻すと消えることを AWSIM で確認。スタート直後の蛇行は直す前にもある）。上限を緩めたので、舵の振れは制約ではなくコストで抑えることにし、`R1` を 1e8 にすると収まったので（AWSIM、2026-12-04）、2 つの config の `R` を `[100000.0, 100000000.0]` にした。曲率の変化の上限の修正と `R[1]` はセットで、上限だけを直して `R[1]` を 0 のままにすると蛇行する。簡単な車両モデルの閉ループでは、舵にむだ時間を仮定すると `R[1] = 0` で同じような振れが出た（QP の曲率の変化の上限を直す前は 0.2 s でスタート直線の蛇行が続き、周期は約 1 秒。直した後は 0.1 s で最終コーナー出口の舵の振れが大きくなり、0.2 s でコースを外れる）。`R[1]` を 1e8 にするとスタート直線の振れは消え、むだ時間 0.15 s までは最大の横ずれが 1.40〜1.68 m（デフォルトのコース）、0.51〜0.56 m（kashiwanoha）で、解けない周期はない。0.2 s ではデフォルトのコースで 2.97 m になる。AWSIM の実際の舵の遅れは未確認。**Python 版は同じ config を使うが、QP の曲率の変化の上限が厳しいまま**なので、`R[1]` = 1e8 との組み合わせは舵が足りなくなる可能性がある（C++ 版の修正前の上限に 1e8 を組み合わせた閉ループでは、最大の横ずれがデフォルトのコースで 2.71 m、kashiwanoha で 1.44〜1.48 m になり、kashiwanoha では解けない周期が出た。Python 版そのものでは未確認） |
 | 収束していない解を使う | `solve_qp()` の `has_solution()` / `MPC.get_control()` | OSQP が反復回数の上限（既定の 4000 回）までに収束しないと、ステータスは `solved inaccurate` などになるが、infeasible でなければその解を使う。2 つのコースの地図と trajectory を使った簡単な車両モデルの閉ループ（AWSIM ではない）では、デフォルトのコースで周期の約 56%、kashiwanoha で約 30% が該当した。重みを全体に 1e-6 倍する（最適解は同じ）と走行の軌跡が変わったので、今のチューニングは収束していない解に依存している可能性がある。QP の曲率の変化の上限をステップの所要時間に直した後は、デフォルトのコースで約 4%（6000 周期中 232）、kashiwanoha で 0 に減った。`R[1]` を 1e8 にした後は、デフォルトのコース・kashiwanoha とも 7200 周期で 0 になった（むだ時間なし）。C++ 版は WARN を出すだけで、挙動は変えていない。Python 版は OSQP のステータスを見ておらず、このとき osqp パッケージが同じ解を返すかは未確認 |
+| 速度指令が `v_max` をわずかに超えることがある | `Mpc::use_solution()` / `MPC.get_control()` | QP の解の先頭の速度をそのまま指令にする。OSQP は上下限を許容誤差（既定で 1e-3 + 1e-3 × 解の最大値）の範囲でしか守らないので、指令が上限を少し超えることがある（`v_max` = 1 m/s で 1.009 m/s、5 km/h = 1.389 m/s で 1.413 m/s。ステータスは `solved`）。解いた後に `v_max` で切る処理はない。Python 版では未確認 |
 | V2X の予測時間が短い | `create_v2x_prediction_times()` / `MPCController._initialize()` の `_v2x_t_samples` | 予測は 0 〜 N / `control_rate`（0.5 秒）だが、MPC のホライズンは距離ベース（約 12 m）で、20 km/h では約 2 秒先まで見ている |
 | QP を毎周期作り直す | `solve_qp()` / `MPC._init_problem()` | OSQP を毎周期 setup するため、warm start が効かない |
 | 同じ問題でも解が実行ごとにわずかに変わる | `solve_qp()` / `MPC._init_problem()` の `setup(..., verbose=False)` | OSQP を既定の設定で使っており、`adaptive_rho_interval` が 0 なので、ρ を更新する反復の間隔を、反復にかかった時間がセットアップ時間の 0.4 倍を超えたかどうかで決める（PROFILING ありでビルドした OSQP。C++ 版が使う humble の OSQP は PROFILING あり。Python 版の osqp パッケージは未確認）。そのため同じ QP でも計算機の負荷によって解が変わり、テストで解の値を完全一致で比べられない（例：速度指令が 1e-7 程度ずれた）。`adaptive_rho_interval` を固定すれば決まるが、Python 版と設定が変わる |

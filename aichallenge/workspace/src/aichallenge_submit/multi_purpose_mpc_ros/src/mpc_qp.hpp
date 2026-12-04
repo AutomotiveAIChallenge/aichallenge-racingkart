@@ -35,9 +35,9 @@ struct QpParams
   double max_steering_rate{0.0};      // [rad/s], already divided by the steering gain
   // Limit the speed of each step by the largest predicted curvature of the later steps.
   bool use_max_kappa_pred{true};
-  // Target of the lateral position e_y. true: the middle of the path bounds (the center of the
-  // drivable area, which moves away from obstacles). false: 0, the reference path itself.
-  bool follow_center_of_drivable_area{true};
+  // Target of the lateral position e_y. false: 0, the reference path itself. true: the middle of
+  // the path bounds (the center of the drivable area, which moves away from obstacles).
+  bool follow_center_of_drivable_area{false};
 };
 
 // Inputs of the QP of one solve besides the parameters.

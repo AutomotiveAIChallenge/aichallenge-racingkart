@@ -189,6 +189,11 @@ private:
   rclcpp::executors::SingleThreadedExecutor executor_;
 };
 
+// Largest velocity command expected with v_max = 1 m/s [m/s]. OSQP keeps the bounds of the QP only
+// within its tolerance (eps_abs + eps_rel x the largest value of the solution, about 0.016 here),
+// so the command can be a little above v_max.
+constexpr float one_meter_per_second_with_tolerance = 1.05F;
+
 // Conditions on the velocity command (the vehicle of the test stands still at the start).
 bool is_driving(const AckermannControlCommand & command)
 {
@@ -237,14 +242,15 @@ TEST_F(MpcControllerNodeTest, RejectsInvalidTuningParameterAndKeepsCurrentValue)
 TEST_F(MpcControllerNodeTest, TuningParameterChangedAtRunTimeIsUsedByController)
 {
   // The velocity command is above 1 m/s with the v_max of the config (20 km/h). After v_max is
-  // set to 3.6 km/h, the commands are at most 1 m/s.
+  // set to 3.6 km/h, the commands are at most about 1 m/s.
   NodeHarness harness(default_course);
   const double one_meter_per_second_in_kmh = 3.6;
   const auto is_above_new_limit = [](const AckermannControlCommand & command) {
     return command.longitudinal.speed > 1.1F;
   };
   const auto is_within_new_limit = [](const AckermannControlCommand & command) {
-    return command.longitudinal.speed > 0.0F && command.longitudinal.speed <= 1.001F;
+    return command.longitudinal.speed > 0.0F &&
+           command.longitudinal.speed <= one_meter_per_second_with_tolerance;
   };
   ASSERT_TRUE(harness.spin_until(is_above_new_limit));
 
@@ -258,7 +264,7 @@ TEST_F(MpcControllerNodeTest, TuningParameterChangedAtRunTimeIsUsedByController)
 TEST_F(MpcControllerNodeTest, TuningParameterGivenAtStartupIsUsedByController)
 {
   // The v_max of the config is 20 km/h. The node is started with v_max = 3.6 km/h (as with <param>
-  // in a launch file), so the commands are at most 1 m/s.
+  // in a launch file), so the commands are at most about 1 m/s.
   const double one_meter_per_second_in_kmh = 3.6;
   NodeHarness harness(default_course, {rclcpp::Parameter("v_max", one_meter_per_second_in_kmh)});
   const int n_checked_commands = 20;
@@ -272,7 +278,7 @@ TEST_F(MpcControllerNodeTest, TuningParameterGivenAtStartupIsUsedByController)
 
   ASSERT_TRUE(harness.spin_until(has_driven_for_a_while));
 
-  EXPECT_LE(max_speed, 1.001F);
+  EXPECT_LE(max_speed, one_meter_per_second_with_tolerance);
 }
 
 TEST_F(MpcControllerNodeTest, InvalidTuningParameterAtStartupStopsTheNode)
