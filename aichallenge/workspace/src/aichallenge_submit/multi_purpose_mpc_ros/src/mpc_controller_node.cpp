@@ -112,6 +112,13 @@ rcl_interfaces::msg::SetParametersResult MpcControllerNode::on_parameters(
 
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
+  if (const std::optional<std::string> reason = find_invalid_tuning(new_config)) {
+    // ROS 2 keeps the current values of all the parameters of this request and returns the
+    // reason to the caller (e.g. ros2 param set).
+    result.successful = false;
+    result.reason = *reason;
+    return result;
+  }
   for (const std::string & message : updated) {
     RCLCPP_WARN(get_logger(), "%s", message.c_str());
   }

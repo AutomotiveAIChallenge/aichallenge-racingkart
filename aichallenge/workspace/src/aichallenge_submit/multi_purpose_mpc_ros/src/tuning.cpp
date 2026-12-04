@@ -1,9 +1,30 @@
 #include "tuning.hpp"
 
+#include <cmath>
+#include <optional>
 #include <string>
 
 namespace multi_purpose_mpc_ros
 {
+namespace
+{
+// NaN and infinity are never valid: an infinite weight makes the commands NaN.
+bool is_zero_or_more(const double value)
+{
+  return std::isfinite(value) && value >= 0.0;
+}
+
+bool is_more_than_zero(const double value)
+{
+  return std::isfinite(value) && value > 0.0;
+}
+
+bool is_from_zero_to_one(const double value)
+{
+  return value >= 0.0 && value <= 1.0;
+}
+}  // namespace
+
 void declare_tuning_parameters(rclcpp::Node & node, const MpcControllerConfig & config)
 {
   // The value of the config is the default of each parameter.
@@ -61,6 +82,56 @@ bool apply_tuning_parameter(MpcControllerConfig & config, const rclcpp::Paramete
     return false;
   }
   return true;
+}
+
+std::optional<std::string> find_invalid_tuning(const MpcControllerConfig & config)
+{
+  // v_max is the upper bound of std::clamp(v_ref, 0, v_max).
+  if (!is_zero_or_more(config.v_max_kmh)) {
+    return "v_max must be a finite number, 0 or more";
+  }
+  // The steering rate limit is divided by the gain.
+  if (!is_more_than_zero(config.steering_tire_angle_gain_var)) {
+    return "steering_tire_angle_gain_var must be a finite number, more than 0";
+  }
+  if (!is_zero_or_more(config.q[0])) {
+    return "Q0 must be a finite number, 0 or more";
+  }
+  if (!is_zero_or_more(config.q[1])) {
+    return "Q1 must be a finite number, 0 or more";
+  }
+  if (!is_zero_or_more(config.q[2])) {
+    return "Q2 must be a finite number, 0 or more";
+  }
+  if (!is_zero_or_more(config.r[0])) {
+    return "R0 must be a finite number, 0 or more";
+  }
+  if (!is_zero_or_more(config.r[1])) {
+    return "R1 must be a finite number, 0 or more";
+  }
+  if (!is_zero_or_more(config.qn[0])) {
+    return "QN0 must be a finite number, 0 or more";
+  }
+  if (!is_zero_or_more(config.qn[1])) {
+    return "QN1 must be a finite number, 0 or more";
+  }
+  if (!is_zero_or_more(config.qn[2])) {
+    return "QN2 must be a finite number, 0 or more";
+  }
+  // The speed limit in curves is sqrt(ay_max / curvature).
+  if (!is_zero_or_more(config.ay_max)) {
+    return "ay_max must be a finite number, 0 or more";
+  }
+  if (!is_from_zero_to_one(config.accel_low_pass_gain)) {
+    return "accel_low_pass_gain must be a number from 0 to 1";
+  }
+  if (!is_from_zero_to_one(config.steer_low_pass_gain)) {
+    return "steer_low_pass_gain must be a number from 0 to 1";
+  }
+  if (config.wp_id_offset < 0) {
+    return "wp_id_offset must be 0 or more";
+  }
+  return std::nullopt;
 }
 
 }  // namespace multi_purpose_mpc_ros

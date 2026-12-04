@@ -219,6 +219,19 @@ TEST_F(MpcControllerNodeTest, PublishesControlCommandOnKashiwanoha)
   EXPECT_TRUE(harness.spin_until(is_driving)) << "no command within " << timeout.count() << " s";
 }
 
+TEST_F(MpcControllerNodeTest, RejectsInvalidTuningParameterAndKeepsCurrentValue)
+{
+  NodeHarness harness(default_course);
+  const double expected_v_max = harness.node().get_parameter("v_max").as_double();
+  const double negative_v_max = -1.0;
+
+  const auto actual = harness.node().set_parameter(rclcpp::Parameter("v_max", negative_v_max));
+
+  EXPECT_FALSE(actual.successful);
+  EXPECT_FALSE(actual.reason.empty());
+  EXPECT_DOUBLE_EQ(harness.node().get_parameter("v_max").as_double(), expected_v_max);
+}
+
 TEST_F(MpcControllerNodeTest, TuningParameterChangedAtRunTimeIsUsedByController)
 {
   // The velocity command is above 1 m/s with the v_max of the config (20 km/h). After v_max is
