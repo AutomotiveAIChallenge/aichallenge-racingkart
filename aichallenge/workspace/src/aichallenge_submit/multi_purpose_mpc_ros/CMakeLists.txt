@@ -38,11 +38,38 @@ rclcpp_components_register_node(${PROJECT_NAME}_ros
 )
 
 if(BUILD_TESTING)
-  # The tests are updated for the new structure in the next commit. Until then only the test that
-  # is not affected is built.
-  ament_auto_add_gtest(test_execution_stats test/test_execution_stats.cpp)
-  target_include_directories(test_execution_stats PRIVATE src)
-  target_link_libraries(test_execution_stats ${PROJECT_NAME}_ros)
+  # Unit tests of the core logic
+  foreach(name IN ITEMS
+    closed_loop
+    geometry
+    message_conversion
+    mpc_controller
+    mpc_qp
+    mpc
+    occupancy_grid_map
+    osqp_solver
+    path_constraints
+    reference_path
+    spatial_bicycle_model
+    v2x_vehicle_tracker
+  )
+    ament_auto_add_gtest(test_${name} test/test_${name}.cpp)
+    target_include_directories(test_${name} PRIVATE src test)
+    target_link_libraries(test_${name} ${PROJECT_NAME})
+  endforeach()
+
+  # Unit tests of the node layer (file IO, statistics and tuning parameters)
+  foreach(name IN ITEMS config_loader execution_stats tuning)
+    ament_auto_add_gtest(test_${name} test/test_${name}.cpp)
+    target_include_directories(test_${name} PRIVATE src test)
+    target_link_libraries(test_${name} ${PROJECT_NAME}_ros)
+  endforeach()
+
+  # Integration test of the node (starts ROS 2 in an isolated domain)
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_mpc_controller_node test/test_mpc_controller_node.cpp)
+  target_include_directories(test_mpc_controller_node PRIVATE src)
+  target_link_libraries(test_mpc_controller_node ${PROJECT_NAME}_ros)
 endif()
 
 # Python implementation

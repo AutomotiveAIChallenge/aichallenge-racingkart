@@ -26,7 +26,9 @@ const Obstacle obstacle_at_map_center{0.5, 0.4, 0.2};
 OccupancyGridMap make_map(const int size, const CellSet & occupied_cells = {})
 {
   std::vector<std::uint8_t> image(static_cast<std::size_t>(size * size), test::free_pixel);
-  for (const auto & [col, row] : occupied_cells) {
+  for (const std::pair<int, int> & cell : occupied_cells) {
+    const int col = cell.first;
+    const int row = cell.second;
     image[static_cast<std::size_t>(row * size + col)] = test::occupied_pixel;
   }
   OccupancyGridMapParams params;

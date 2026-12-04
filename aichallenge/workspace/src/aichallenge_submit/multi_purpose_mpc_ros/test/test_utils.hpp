@@ -1,12 +1,12 @@
 #ifndef TEST_UTILS_HPP_
 #define TEST_UTILS_HPP_
 
-#include "mpc_controller.hpp"
+// Maps, reference paths and the config shared by the unit tests. No ROS message is used here;
+// the helpers that make messages are in test_message_utils.hpp.
+
+#include "mpc_controller_config.hpp"
 #include "occupancy_grid_map.hpp"
 #include "reference_path.hpp"
-
-#include <autoware_auto_planning_msgs/msg/trajectory.hpp>
-#include <nav_msgs/msg/odometry.hpp>
 
 #include <cmath>
 #include <cstdint>
@@ -91,6 +91,29 @@ inline std::optional<ReferencePath> make_straight_path(
     make_straight_path_params());
 }
 
+// ---- Circular path -------------------------------------------------------------------------
+// 72 points on a circle of radius 5 m around (10, 10), 0.44 m apart (no resampling at 0.6 m).
+constexpr double circle_radius = 5.0;
+constexpr int circle_points = 72;
+
+inline std::optional<ReferencePath> make_circle_path(
+  const OccupancyGridMap & map, const bool close_trajectory = false)
+{
+  std::vector<double> x;
+  std::vector<double> y;
+  std::vector<double> v;
+  for (int i = 0; i < circle_points + (close_trajectory ? 1 : 0); ++i) {
+    const double theta = 2.0 * pi * (i % circle_points) / circle_points;
+    x.push_back(10.0 + circle_radius * std::cos(theta));
+    y.push_back(10.0 + circle_radius * std::sin(theta));
+    v.push_back(1.0);
+  }
+  ReferencePathParams params = make_straight_path_params();
+  params.resolution = 0.6;
+  params.circular = true;
+  return ReferencePath::create(map, x, y, v, params);
+}
+
 // Band around the straight path: free cells are 8.0 m <= y <= 12.0 m, so the nearest occupied
 // cells from the path (y = 10 m) are y = 12.1 m and y = 7.9 m.
 constexpr double distance_to_band_wall = 2.1;
@@ -99,40 +122,6 @@ inline OccupancyGridMap make_band_map()
 {
   return make_map(
     large_map_cells, large_map_cells, [](double, double y) { return y >= 7.95 && y <= 12.05; });
-}
-
-// ---- Messages ------------------------------------------------------------------------------
-inline autoware_auto_planning_msgs::msg::Trajectory make_trajectory(
-  const std::vector<std::pair<double, double>> & points, const double velocity)
-{
-  autoware_auto_planning_msgs::msg::Trajectory trajectory;
-  trajectory.header.frame_id = "map";
-  for (const auto & [x, y] : points) {
-    autoware_auto_planning_msgs::msg::TrajectoryPoint p;
-    p.pose.position.x = x;
-    p.pose.position.y = y;
-    p.longitudinal_velocity_mps = static_cast<float>(velocity);
-    trajectory.points.push_back(p);
-  }
-  return trajectory;
-}
-
-inline autoware_auto_planning_msgs::msg::Trajectory make_straight_trajectory(const double velocity)
-{
-  return make_trajectory({{path_start_x, path_y}, {path_end_x, path_y}}, velocity);
-}
-
-inline nav_msgs::msg::Odometry make_odometry(
-  const double x, const double y, const double yaw, const double v)
-{
-  nav_msgs::msg::Odometry msg;
-  msg.header.frame_id = "map";
-  msg.pose.pose.position.x = x;
-  msg.pose.pose.position.y = y;
-  msg.pose.pose.orientation.z = std::sin(yaw / 2.0);
-  msg.pose.pose.orientation.w = std::cos(yaw / 2.0);
-  msg.twist.twist.linear.x = v;
-  return msg;
 }
 
 // ---- Config --------------------------------------------------------------------------------

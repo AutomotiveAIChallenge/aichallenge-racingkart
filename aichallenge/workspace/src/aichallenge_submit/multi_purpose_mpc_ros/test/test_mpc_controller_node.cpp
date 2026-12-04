@@ -1,5 +1,6 @@
-// Integration test of MpcControllerNode: checks only the wiring (parameters, subscriptions, timer
-// and publisher). The control logic is covered by the unit tests and test_golden_equivalence.
+// Integration test of MpcControllerNode: checks the wiring of the node (parameters, subscriptions,
+// timer and publisher) with the config, the map and the trajectory of each course. The control
+// logic is covered by the unit tests.
 
 #include "mpc_controller_node.hpp"
 
@@ -9,11 +10,15 @@
 #include <autoware_auto_control_msgs/msg/ackermann_control_command.hpp>
 #include <autoware_auto_planning_msgs/msg/trajectory.hpp>
 #include <nav_msgs/msg/odometry.hpp>
+#include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/empty.hpp>
+#include <v2x_msgs/msg/v2_x_vehicle_position_array.hpp>
 
 #include <gtest/gtest.h>
 
 #include <chrono>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -26,12 +31,19 @@ namespace
 using autoware_auto_control_msgs::msg::AckermannControlCommand;
 using autoware_auto_planning_msgs::msg::Trajectory;
 using nav_msgs::msg::Odometry;
+using v2x_msgs::msg::V2XVehiclePositionArray;
 
-// The node and the default course (config.yaml, the occupancy grid map of the city circuit and
-// the trajectory published by simple_trajectory_generator).
-const char * const config_file = "config/config.yaml";
-const char * const trajectory_csv = "data/raceline_awsim_30km.csv";
-constexpr auto timeout = std::chrono::seconds(10);
+// A course: its config (with its occupancy grid map) and the trajectory that
+// simple_trajectory_generator publishes for it.
+struct Course
+{
+  const char * config_file;
+  const char * trajectory_csv;
+};
+constexpr Course default_course{"config/config.yaml", "data/raceline_awsim_30km.csv"};
+constexpr Course kashiwanoha{
+  "config/config_kashiwanoha.yaml", "data/kashiwanoha/raceline_awsim_30km.csv"};
+constexpr std::chrono::seconds timeout{10};
 
 // Reads the CSV of simple_trajectory_generator (x, y, z, x_quat, y_quat, z_quat, w_quat, speed).
 Trajectory read_trajectory_csv(const std::string & path)
@@ -68,6 +80,122 @@ Odometry make_odometry_at_start(const Trajectory & trajectory)
   return odometry;
 }
 
+// The node under test and a helper node that publishes its inputs and receives its command.
+class NodeHarness
+{
+public:
+  explicit NodeHarness(
+    const Course & course, const std::vector<rclcpp::Parameter> & extra_parameters = {})
+  {
+    trajectory_ = read_trajectory_csv(
+      ament_index_cpp::get_package_share_directory("simple_trajectory_generator") + "/" +
+      course.trajectory_csv);
+    odometry_ = make_odometry_at_start(trajectory_);
+
+    const std::string share = ament_index_cpp::get_package_share_directory("multi_purpose_mpc_ros");
+    std::vector<rclcpp::Parameter> parameters{{"config_path", share + "/" + course.config_file}};
+    parameters.insert(parameters.end(), extra_parameters.begin(), extra_parameters.end());
+    node_ =
+      std::make_shared<MpcControllerNode>(rclcpp::NodeOptions().parameter_overrides(parameters));
+
+    io_node_ = std::make_shared<rclcpp::Node>("mpc_controller_node_test");
+    odometry_pub_ = io_node_->create_publisher<Odometry>("/localization/kinematic_state", 1);
+    trajectory_pub_ = io_node_->create_publisher<Trajectory>(
+      "planning/scenario_planning/trajectory", rclcpp::QoS(1).best_effort());
+    stop_request_pub_ =
+      io_node_->create_publisher<std_msgs::msg::Empty>("/control/mpc/stop_request", 1);
+    control_mode_request_pub_ =
+      io_node_->create_publisher<std_msgs::msg::Bool>("control/control_mode_request_topic", 1);
+    v2x_pub_ = io_node_->create_publisher<V2XVehiclePositionArray>("/v2x/vehicle_positions", 1);
+    command_sub_ = io_node_->create_subscription<AckermannControlCommand>(
+      "/control/command/control_cmd", 1,
+      [this](const AckermannControlCommand::ConstSharedPtr msg) { received_ = msg; });
+    executor_.add_node(node_);
+    executor_.add_node(io_node_);
+  }
+
+  // Publishes the inputs and spins until a command received after this call satisfies the
+  // condition. Returns false when no such command arrives within the timeout. each_cycle, when
+  // given, is called before each spin (to publish a request until it takes effect).
+  bool spin_until(
+    const std::function<bool(const AckermannControlCommand &)> & condition,
+    const std::function<void()> & each_cycle = nullptr)
+  {
+    received_.reset();
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+      // Fresh stamps, as the real inputs have.
+      odometry_.header.stamp = io_node_->now();
+      trajectory_.header.stamp = odometry_.header.stamp;
+      odometry_pub_->publish(odometry_);
+      trajectory_pub_->publish(trajectory_);
+      if (each_cycle) {
+        each_cycle();
+      }
+      executor_.spin_some(std::chrono::milliseconds(50));
+      if (received_ && condition(*received_)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Spins without publishing the odometry and the trajectory, so the controller is not created.
+  void spin_before_inputs(const std::function<void()> & each_cycle, const int cycles)
+  {
+    for (int i = 0; i < cycles; ++i) {
+      each_cycle();
+      executor_.spin_some(std::chrono::milliseconds(50));
+    }
+  }
+
+  void publish_stop_request() { stop_request_pub_->publish(std_msgs::msg::Empty()); }
+  void publish_control_mode_request()
+  {
+    std_msgs::msg::Bool msg;
+    msg.data = true;
+    control_mode_request_pub_->publish(msg);
+  }
+  // A V2X vehicle 50 m beside the start of the trajectory, far from the path.
+  void publish_v2x_vehicle_far_from_path()
+  {
+    V2XVehiclePositionArray msg;
+    msg.header.stamp = io_node_->now();
+    v2x_msgs::msg::V2XVehiclePosition vehicle;
+    vehicle.vehicle_id = "d1";
+    vehicle.position.x = odometry_.pose.pose.position.x + 50.0;
+    vehicle.position.y = odometry_.pose.pose.position.y;
+    msg.vehicles.push_back(vehicle);
+    v2x_pub_->publish(msg);
+  }
+
+  MpcControllerNode & node() { return *node_; }
+
+private:
+  Trajectory trajectory_;
+  Odometry odometry_;
+  std::shared_ptr<MpcControllerNode> node_;
+  rclcpp::Node::SharedPtr io_node_;
+  rclcpp::Publisher<Odometry>::SharedPtr odometry_pub_;
+  rclcpp::Publisher<Trajectory>::SharedPtr trajectory_pub_;
+  rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr stop_request_pub_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr control_mode_request_pub_;
+  rclcpp::Publisher<V2XVehiclePositionArray>::SharedPtr v2x_pub_;
+  rclcpp::Subscription<AckermannControlCommand>::SharedPtr command_sub_;
+  AckermannControlCommand::ConstSharedPtr received_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+};
+
+// Conditions on the velocity command (the vehicle of the test stands still at the start).
+bool is_driving(const AckermannControlCommand & command)
+{
+  return command.longitudinal.speed > 0.0F;
+}
+bool is_stopped(const AckermannControlCommand & command)
+{
+  return command.longitudinal.speed == 0.0F;
+}
+
 class MpcControllerNodeTest : public ::testing::Test
 {
 protected:
@@ -77,42 +205,100 @@ protected:
 
 TEST_F(MpcControllerNodeTest, PublishesControlCommandAfterReceivingOdometryAndTrajectory)
 {
-  // Arrange
-  const std::string share = ament_index_cpp::get_package_share_directory("multi_purpose_mpc_ros");
-  const Trajectory trajectory = read_trajectory_csv(
-    ament_index_cpp::get_package_share_directory("simple_trajectory_generator") + "/" +
-    trajectory_csv);
-  const Odometry odometry = make_odometry_at_start(trajectory);
+  NodeHarness harness(default_course);
 
-  rclcpp::NodeOptions options;
-  options.parameter_overrides({{"config_path", share + "/" + config_file}});
-  const auto node = std::make_shared<MpcControllerNode>(options);
-
-  const auto io_node = std::make_shared<rclcpp::Node>("mpc_controller_node_test");
-  const auto odometry_pub = io_node->create_publisher<Odometry>("/localization/kinematic_state", 1);
-  const auto trajectory_pub = io_node->create_publisher<Trajectory>(
-    "planning/scenario_planning/trajectory", rclcpp::QoS(1).best_effort());
-  AckermannControlCommand::ConstSharedPtr received;
-  const auto command_sub = io_node->create_subscription<AckermannControlCommand>(
-    "/control/command/control_cmd", 1,
-    [&received](const AckermannControlCommand::ConstSharedPtr msg) { received = msg; });
-
-  rclcpp::executors::SingleThreadedExecutor executor;
-  executor.add_node(node);
-  executor.add_node(io_node);
-
-  // Act: publish the inputs until the node publishes a command.
-  const auto deadline = std::chrono::steady_clock::now() + timeout;
-  while (!received && std::chrono::steady_clock::now() < deadline) {
-    odometry_pub->publish(odometry);
-    trajectory_pub->publish(trajectory);
-    executor.spin_some(std::chrono::milliseconds(50));
-  }
-
-  // Assert
-  ASSERT_NE(received, nullptr) << "no control command within " << timeout.count() << " s";
-  EXPECT_GT(received->longitudinal.speed, 0.0F);
+  EXPECT_TRUE(harness.spin_until(is_driving)) << "no command within " << timeout.count() << " s";
 }
 
+TEST_F(MpcControllerNodeTest, PublishesControlCommandOnKashiwanoha)
+{
+  // The config, the map and the trajectory of the other course.
+  NodeHarness harness(kashiwanoha);
+
+  EXPECT_TRUE(harness.spin_until(is_driving)) << "no command within " << timeout.count() << " s";
+}
+
+TEST_F(MpcControllerNodeTest, TuningParameterChangedAtRunTimeIsUsedByController)
+{
+  // The velocity command is above 1 m/s with the v_max of the config (20 km/h). After v_max is
+  // set to 3.6 km/h, the commands are at most 1 m/s.
+  NodeHarness harness(default_course);
+  const double one_meter_per_second_in_kmh = 3.6;
+  const auto is_above_new_limit = [](const AckermannControlCommand & command) {
+    return command.longitudinal.speed > 1.1F;
+  };
+  const auto is_within_new_limit = [](const AckermannControlCommand & command) {
+    return command.longitudinal.speed > 0.0F && command.longitudinal.speed <= 1.001F;
+  };
+  ASSERT_TRUE(harness.spin_until(is_above_new_limit));
+
+  const auto result =
+    harness.node().set_parameter(rclcpp::Parameter("v_max", one_meter_per_second_in_kmh));
+
+  EXPECT_TRUE(result.successful);
+  EXPECT_TRUE(harness.spin_until(is_within_new_limit));
+}
+
+TEST_F(MpcControllerNodeTest, StopRequestStopsAndControlModeRequestResumes)
+{
+  // After a stop request the velocity command decreases to 0 (with a_min, in a few seconds); a
+  // control mode request makes the node drive again.
+  NodeHarness harness(default_course);
+  ASSERT_TRUE(harness.spin_until(is_driving));
+
+  const bool stopped =
+    harness.spin_until(is_stopped, [&harness]() { harness.publish_stop_request(); });
+  const bool resumed =
+    harness.spin_until(is_driving, [&harness]() { harness.publish_control_mode_request(); });
+
+  EXPECT_TRUE(stopped);
+  EXPECT_TRUE(resumed);
+}
+
+TEST_F(MpcControllerNodeTest, StartsWithObstacleAvoidanceAndV2xReceivedBeforeInputs)
+{
+  // The V2X messages received before the controller exists are kept and given to it when it is
+  // created. This only checks that the node starts and drives with them.
+  NodeHarness harness(default_course, {rclcpp::Parameter("use_obstacle_avoidance", true)});
+  const int cycles_before_inputs = 5;
+  harness.spin_before_inputs(
+    [&harness]() { harness.publish_v2x_vehicle_far_from_path(); }, cycles_before_inputs);
+
+  EXPECT_TRUE(harness.spin_until(is_driving));
+}
+
+TEST_F(MpcControllerNodeTest, TuningParametersAreDeclaredWithConfigValues)
+{
+  // The values of config/config.yaml (v_max 20 km/h, ...). wp_id_offset is an integer parameter.
+  NodeHarness harness(default_course);
+  rclcpp::Node & node = harness.node();
+
+  EXPECT_DOUBLE_EQ(node.get_parameter("v_max").as_double(), 20.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("steering_tire_angle_gain_var").as_double(), 1.639);
+  EXPECT_DOUBLE_EQ(node.get_parameter("Q0").as_double(), 3000000.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("Q1").as_double(), 90000000.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("Q2").as_double(), 100000.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("R0").as_double(), 100000.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("R1").as_double(), 0.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("QN0").as_double(), 1000000.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("QN1").as_double(), 1000.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("QN2").as_double(), 10000.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("ay_max").as_double(), 6.5);
+  EXPECT_DOUBLE_EQ(node.get_parameter("accel_low_pass_gain").as_double(), 1.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("steer_low_pass_gain").as_double(), 1.0);
+  EXPECT_EQ(node.get_parameter("wp_id_offset").as_int(), 2);
+}
+
+TEST_F(MpcControllerNodeTest, ValueOfAnotherTypeIsRejected)
+{
+  // v_max is a double parameter; ROS 2 rejects an integer before the node reads the value.
+  NodeHarness harness(default_course);
+  const int integer_value = 30;
+
+  const auto actual = harness.node().set_parameter(rclcpp::Parameter("v_max", integer_value));
+
+  EXPECT_FALSE(actual.successful);
+  EXPECT_DOUBLE_EQ(harness.node().get_parameter("v_max").as_double(), 20.0);
+}
 }  // namespace
 }  // namespace multi_purpose_mpc_ros
