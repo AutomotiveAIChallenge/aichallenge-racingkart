@@ -18,8 +18,10 @@
 namespace multi_purpose_mpc_ros
 {
 
-// Declares the tuning parameters of the node with the values of the config as the defaults.
-void declare_tuning_parameters(rclcpp::Node & node, const MpcControllerConfig & config);
+// Declares the tuning parameters of the node with the values of the config as the defaults, and
+// writes the declared values back into the config. Throws std::invalid_argument when a value
+// cannot be used (find_invalid_tuning()).
+void declare_tuning_parameters(rclcpp::Node & node, MpcControllerConfig & config);
 
 // Writes the new value of a tuning parameter into its field of the config. Returns false when the
 // parameter is not a tuning parameter; the config is not changed then.

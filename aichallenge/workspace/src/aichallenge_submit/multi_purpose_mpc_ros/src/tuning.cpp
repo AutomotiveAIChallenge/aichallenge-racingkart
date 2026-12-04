@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
 namespace multi_purpose_mpc_ros
@@ -25,24 +26,32 @@ bool is_from_zero_to_one(const double value)
 }
 }  // namespace
 
-void declare_tuning_parameters(rclcpp::Node & node, const MpcControllerConfig & config)
+void declare_tuning_parameters(rclcpp::Node & node, MpcControllerConfig & config)
 {
-  // The value of the config is the default of each parameter.
-  node.declare_parameter<double>("v_max", config.v_max_kmh);
-  node.declare_parameter<double>(
+  // The value of the config is the default. A value given at startup (<param> in a launch file or
+  // --ros-args -p) replaces it and is written into the config, so that the controller uses the
+  // value the parameter shows.
+  config.v_max_kmh = node.declare_parameter<double>("v_max", config.v_max_kmh);
+  config.steering_tire_angle_gain_var = node.declare_parameter<double>(
     "steering_tire_angle_gain_var", config.steering_tire_angle_gain_var);
-  node.declare_parameter<double>("Q0", config.q[0]);
-  node.declare_parameter<double>("Q1", config.q[1]);
-  node.declare_parameter<double>("Q2", config.q[2]);
-  node.declare_parameter<double>("R0", config.r[0]);
-  node.declare_parameter<double>("R1", config.r[1]);
-  node.declare_parameter<double>("QN0", config.qn[0]);
-  node.declare_parameter<double>("QN1", config.qn[1]);
-  node.declare_parameter<double>("QN2", config.qn[2]);
-  node.declare_parameter<double>("ay_max", config.ay_max);
-  node.declare_parameter<double>("accel_low_pass_gain", config.accel_low_pass_gain);
-  node.declare_parameter<double>("steer_low_pass_gain", config.steer_low_pass_gain);
-  node.declare_parameter<int>("wp_id_offset", config.wp_id_offset);
+  config.q[0] = node.declare_parameter<double>("Q0", config.q[0]);
+  config.q[1] = node.declare_parameter<double>("Q1", config.q[1]);
+  config.q[2] = node.declare_parameter<double>("Q2", config.q[2]);
+  config.r[0] = node.declare_parameter<double>("R0", config.r[0]);
+  config.r[1] = node.declare_parameter<double>("R1", config.r[1]);
+  config.qn[0] = node.declare_parameter<double>("QN0", config.qn[0]);
+  config.qn[1] = node.declare_parameter<double>("QN1", config.qn[1]);
+  config.qn[2] = node.declare_parameter<double>("QN2", config.qn[2]);
+  config.ay_max = node.declare_parameter<double>("ay_max", config.ay_max);
+  config.accel_low_pass_gain =
+    node.declare_parameter<double>("accel_low_pass_gain", config.accel_low_pass_gain);
+  config.steer_low_pass_gain =
+    node.declare_parameter<double>("steer_low_pass_gain", config.steer_low_pass_gain);
+  config.wp_id_offset = node.declare_parameter<int>("wp_id_offset", config.wp_id_offset);
+
+  if (const std::optional<std::string> reason = find_invalid_tuning(config)) {
+    throw std::invalid_argument("invalid tuning parameter at startup: " + *reason);
+  }
 }
 
 bool apply_tuning_parameter(MpcControllerConfig & config, const rclcpp::Parameter & parameter)

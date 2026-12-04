@@ -17,11 +17,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <functional>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -251,6 +253,33 @@ TEST_F(MpcControllerNodeTest, TuningParameterChangedAtRunTimeIsUsedByController)
 
   EXPECT_TRUE(result.successful);
   EXPECT_TRUE(harness.spin_until(is_within_new_limit));
+}
+
+TEST_F(MpcControllerNodeTest, TuningParameterGivenAtStartupIsUsedByController)
+{
+  // The v_max of the config is 20 km/h. The node is started with v_max = 3.6 km/h (as with <param>
+  // in a launch file), so the commands are at most 1 m/s.
+  const double one_meter_per_second_in_kmh = 3.6;
+  NodeHarness harness(default_course, {rclcpp::Parameter("v_max", one_meter_per_second_in_kmh)});
+  const int n_checked_commands = 20;
+  float max_speed = 0.0F;
+  int n_driving_commands = 0;
+  const auto has_driven_for_a_while = [&](const AckermannControlCommand & command) {
+    max_speed = std::max(max_speed, command.longitudinal.speed);
+    n_driving_commands += is_driving(command) ? 1 : 0;
+    return n_driving_commands >= n_checked_commands;
+  };
+
+  ASSERT_TRUE(harness.spin_until(has_driven_for_a_while));
+
+  EXPECT_LE(max_speed, 1.001F);
+}
+
+TEST_F(MpcControllerNodeTest, InvalidTuningParameterAtStartupStopsTheNode)
+{
+  const std::vector<rclcpp::Parameter> negative_v_max{rclcpp::Parameter("v_max", -1.0)};
+
+  EXPECT_THROW(NodeHarness(default_course, negative_v_max), std::invalid_argument);
 }
 
 TEST_F(MpcControllerNodeTest, StopRequestStopsAndControlModeRequestResumes)
