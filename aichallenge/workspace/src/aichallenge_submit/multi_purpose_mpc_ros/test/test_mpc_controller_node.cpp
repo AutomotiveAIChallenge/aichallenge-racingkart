@@ -1,6 +1,7 @@
 // Integration test of MpcControllerNode: checks the wiring of the node (parameters, subscriptions,
 // timer and publisher) with the config, the map and the trajectory of each course. The control
 // logic is covered by the unit tests.
+// Also the unit tests of is_stale(), the input check of the node.
 
 #include "mpc_controller_node.hpp"
 
@@ -124,7 +125,7 @@ public:
     received_.reset();
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline) {
-      // Fresh stamps, as the real inputs have.
+      // Fresh stamps, as the real inputs have (older ones are reported as stale).
       odometry_.header.stamp = io_node_->now();
       trajectory_.header.stamp = odometry_.header.stamp;
       odometry_pub_->publish(odometry_);
@@ -299,6 +300,30 @@ TEST_F(MpcControllerNodeTest, ValueOfAnotherTypeIsRejected)
 
   EXPECT_FALSE(actual.successful);
   EXPECT_DOUBLE_EQ(harness.node().get_parameter("v_max").as_double(), 20.0);
+}
+
+TEST(IsStaleTest, StampNewerThanTheTimeoutIsFresh)
+{
+  const rclcpp::Time now(100, 0, RCL_ROS_TIME);
+  EXPECT_FALSE(is_stale(rclcpp::Time(95, 0, RCL_ROS_TIME), now, 10.0));
+}
+
+TEST(IsStaleTest, StampExactlyAtTheTimeoutIsFresh)
+{
+  const rclcpp::Time now(100, 0, RCL_ROS_TIME);
+  EXPECT_FALSE(is_stale(rclcpp::Time(90, 0, RCL_ROS_TIME), now, 10.0));
+}
+
+TEST(IsStaleTest, StampOlderThanTheTimeoutIsStale)
+{
+  const rclcpp::Time now(100, 0, RCL_ROS_TIME);
+  EXPECT_TRUE(is_stale(rclcpp::Time(89, 500000000, RCL_ROS_TIME), now, 10.0));
+}
+
+TEST(IsStaleTest, StampAheadOfNowIsFresh)
+{
+  const rclcpp::Time now(100, 0, RCL_ROS_TIME);
+  EXPECT_FALSE(is_stale(rclcpp::Time(130, 0, RCL_ROS_TIME), now, 10.0));
 }
 }  // namespace
 }  // namespace multi_purpose_mpc_ros

@@ -30,6 +30,9 @@
 namespace multi_purpose_mpc_ros
 {
 
+// True when the header stamp of an input is more than timeout [s] older than now.
+bool is_stale(const rclcpp::Time & stamp, const rclcpp::Time & now, double timeout);
+
 // ROS 2 node of the MPC controller: receives the inputs, runs MpcController on a timer and
 // publishes the commands.
 class MpcControllerNode : public rclcpp::Node
