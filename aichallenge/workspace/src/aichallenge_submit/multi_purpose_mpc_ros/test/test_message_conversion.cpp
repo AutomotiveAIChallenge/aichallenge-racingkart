@@ -99,5 +99,38 @@ TEST(MessageConversion, PredictionMarkerHasOneSphereForEachPosition)
   EXPECT_DOUBLE_EQ(actual.markers[1].pose.position.y, 4.0);
 }
 
+TEST(MessageConversion, ReferencePathMarkerOfOpenPathHasLineBetweenEachPairOfWaypoints)
+{
+  // 20 waypoints: 19 lines, the last one ends at the last waypoint.
+  const OccupancyGridMap map = make_open_map();
+  const ReferencePath path = *test::make_straight_path(map);
+  const Waypoint & last = path.waypoints().back();
+
+  const auto actual = reference_path_to_marker(path, "map");
+
+  ASSERT_EQ(actual.markers.size(), path.waypoints().size() - 1);
+  ASSERT_EQ(actual.markers.back().points.size(), 2U);
+  EXPECT_DOUBLE_EQ(actual.markers.back().points[1].x, last.x);
+  EXPECT_DOUBLE_EQ(actual.markers.back().points[1].y, last.y);
+}
+
+TEST(MessageConversion, ReferencePathMarkerOfCircularPathIsClosed)
+{
+  // One line for each waypoint: the last one goes from the last waypoint back to the first one.
+  const OccupancyGridMap map = make_open_map();
+  const ReferencePath path = *test::make_circle_path(map);
+  const Waypoint & first = path.waypoints().front();
+  const Waypoint & last = path.waypoints().back();
+
+  const auto actual = reference_path_to_marker(path, "map");
+
+  ASSERT_EQ(actual.markers.size(), path.waypoints().size());
+  ASSERT_EQ(actual.markers.back().points.size(), 2U);
+  EXPECT_DOUBLE_EQ(actual.markers.back().points[0].x, last.x);
+  EXPECT_DOUBLE_EQ(actual.markers.back().points[0].y, last.y);
+  EXPECT_DOUBLE_EQ(actual.markers.back().points[1].x, first.x);
+  EXPECT_DOUBLE_EQ(actual.markers.back().points[1].y, first.y);
+}
+
 }  // namespace
 }  // namespace multi_purpose_mpc_ros

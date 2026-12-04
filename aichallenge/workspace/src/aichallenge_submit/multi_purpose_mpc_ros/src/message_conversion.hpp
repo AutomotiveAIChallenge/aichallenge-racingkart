@@ -42,7 +42,8 @@ autoware_auto_control_msgs::msg::AckermannControlCommand create_command(
 visualization_msgs::msg::MarkerArray create_prediction_marker(
   const std::vector<Point2d> & prediction, const std::string & frame_id);
 
-// Lines between the waypoints of the reference path.
+// Lines between the waypoints of the reference path. A circular path is closed with the line from
+// the last waypoint to the first one.
 visualization_msgs::msg::MarkerArray reference_path_to_marker(
   const ReferencePath & path, const std::string & frame_id);
 

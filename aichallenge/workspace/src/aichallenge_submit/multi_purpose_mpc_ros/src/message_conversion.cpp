@@ -111,15 +111,19 @@ visualization_msgs::msg::MarkerArray reference_path_to_marker(
   base.color.b = 1.0F;
   base.color.a = 0.7F;
   const auto & waypoints = path.waypoints();
-  for (std::size_t i = 0; i + 1 < waypoints.size(); ++i) {
+  // A circular path also gets the line from the last waypoint back to the first one.
+  const std::size_t n = waypoints.size();
+  const std::size_t n_lines = path.circular() ? n : n - 1;
+  for (std::size_t i = 0; i < n_lines; ++i) {
+    const std::size_t next = (i + 1) % n;
     visualization_msgs::msg::Marker m = base;
     m.id = static_cast<int>(i);
     geometry_msgs::msg::Point start;
     start.x = waypoints[i].x;
     start.y = waypoints[i].y;
     geometry_msgs::msg::Point end;
-    end.x = waypoints[i + 1].x;
-    end.y = waypoints[i + 1].y;
+    end.x = waypoints[next].x;
+    end.y = waypoints[next].y;
     m.points.push_back(start);
     m.points.push_back(end);
     markers.markers.push_back(m);
