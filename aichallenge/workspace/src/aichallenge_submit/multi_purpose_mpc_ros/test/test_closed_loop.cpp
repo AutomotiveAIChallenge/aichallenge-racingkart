@@ -32,7 +32,7 @@ MpcParams make_params()
   MpcParams p;
   p.horizon = 10;
   p.qp.q = {3000000.0, 90000000.0, 100000.0};
-  p.qp.r = {100000.0, 0.0};
+  p.qp.r = {100000.0, 100000000.0};
   p.qp.qn = {1000000.0, 1000.0, 10000.0};
   p.qp.v_max = 20.0 / 3.6;
   p.qp.kappa_max = std::tan(32.0 * pi / 180.0) / wheel_base;

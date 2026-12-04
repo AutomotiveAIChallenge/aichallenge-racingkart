@@ -280,7 +280,7 @@ TEST_F(MpcControllerNodeTest, TuningParametersAreDeclaredWithConfigValues)
   EXPECT_DOUBLE_EQ(node.get_parameter("Q1").as_double(), 90000000.0);
   EXPECT_DOUBLE_EQ(node.get_parameter("Q2").as_double(), 100000.0);
   EXPECT_DOUBLE_EQ(node.get_parameter("R0").as_double(), 100000.0);
-  EXPECT_DOUBLE_EQ(node.get_parameter("R1").as_double(), 0.0);
+  EXPECT_DOUBLE_EQ(node.get_parameter("R1").as_double(), 100000000.0);
   EXPECT_DOUBLE_EQ(node.get_parameter("QN0").as_double(), 1000000.0);
   EXPECT_DOUBLE_EQ(node.get_parameter("QN1").as_double(), 1000.0);
   EXPECT_DOUBLE_EQ(node.get_parameter("QN2").as_double(), 10000.0);

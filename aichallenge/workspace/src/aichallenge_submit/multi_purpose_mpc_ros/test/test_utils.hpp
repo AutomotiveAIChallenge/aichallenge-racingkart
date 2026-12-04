@@ -135,7 +135,7 @@ inline MpcControllerConfig make_default_config()
   c.vehicle_width = 2.30;
   c.horizon = 5;
   c.q = {3000000.0, 90000000.0, 100000.0};
-  c.r = {100000.0, 0.0};
+  c.r = {100000.0, 100000000.0};
   c.qn = {1000000.0, 1000.0, 10000.0};
   c.v_max_kmh = 20.0;
   c.a_min = -1.6;
