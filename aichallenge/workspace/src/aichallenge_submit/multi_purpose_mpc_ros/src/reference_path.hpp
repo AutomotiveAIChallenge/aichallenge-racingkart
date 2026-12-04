@@ -15,7 +15,7 @@ namespace multi_purpose_mpc_ros
 
 struct ReferencePathParams
 {
-  double resolution{0.6};     // waypoint spacing [m]
+  double resolution{1.0};     // target spacing of the waypoints [m] (see the config)
   int smoothing_distance{2};  // half window of the moving average [waypoints]
   double max_width{6.0};      // maximum search distance to each side [m]
   bool circular{true};        // closed loop: the last waypoint is followed by the first one
