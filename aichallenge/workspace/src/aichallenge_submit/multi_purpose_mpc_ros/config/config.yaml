@@ -1,49 +1,99 @@
 common:
+  # true にすると、起動時にこの config を share/multi_purpose_mpc_ros/log/<日時>/ にコピーする。
   save_config: false
 
 map:
-  # path from pkg share dir
+  # 走行可能領域を測るための地図（occupancy grid map）の yaml。
+  # パッケージの share ディレクトリからの相対パス。
   yaml_path: "data/occupancy_grid_map.yaml"
 
 reference_path:
-  # 中心線(参照パス)は /planning/scenario_planning/trajectory トピックから取得する。
-  # 速度は trajectory の longitudinal_velocity_mps を使う。
+  # 参照経路は /planning/scenario_planning/trajectory トピックから作る。速度も trajectory の値を使う。
+
+  # waypoint の間隔の目安 [m]。trajectory の隣り合う点の間を、「区間の長さ ÷ この値」個
+  # （切り捨て、最低 1 個）に等分して waypoint にする。trajectory の点の間隔がこの値より狭い区間は、
+  # その間隔のままになる。
+  # MPC の 1 ステップは waypoint 1 個分なので、先読みする距離は「mpc.N × waypoint の間隔」になる。
+  # 小さくすると経路が細かくなるが、mpc.N が同じなら先読みする距離は短くなる。
   resolution: 0.6
+  # 経路をなめらかにする移動平均の幅 [waypoint]。前後この数ずつ（計 2 × この値 + 1 点）で平均する。
   smoothing_distance: 2
+  # 道路の端を探す最大の距離 [m]（左右それぞれ）。端がこれより遠いと、幅はこの値で打ち切られる。
   max_width: 6.0
-  # 経路が閉ループか。閉ループ→true(連続周回可)/ 開経路→false(終端で停止)。
+  # 経路が周回コースか。true: 最後の waypoint の次は最初に戻る。
+  # false: 最後の waypoint で経路が終わる。
   circular: true
 
 bicycle_model:
+  # ホイールベース [m]。曲率と舵角の換算（舵角 = atan(曲率 × length)）に使う。
   length: 1.087
-  # width: 1.45   # real machine width
-  width: 2.30   # +safety margin
+  # 車幅 [m]。width / √2 を安全マージンとして、道路の端（と障害物）から左右それぞれ離す。
+  # 大きくすると端から離れて走る。安全マージンの 2 倍が道幅を超える所では通れる幅がなくなり、
+  # 安全マージンを緩めて解き直すことになる（実車幅は 1.45 m。余裕を見て大きめにしてある）。
+  width: 2.30
 
 mpc:
+  # 予測ホライズンのステップ数（waypoint の個数）。先読みする距離は「N × waypoint の間隔」
+  # （reference_path.resolution を参照）。大きくすると遠くまで先読みするが、解く QP が大きくなる。
   N: 20
-  # Q: [e_y, e_psi, t]
-  # R: [v, kappa]
-  # QN: [e_y, e_psi, t]
-  # R[1] keeps the curvature near that of the reference path. With 0 the steering oscillated on
-  # straights in AWSIM. (Write the value with a decimal point: the Python node reads 1e8 as text.)
+  # 状態の重み [横位置のずれ e_y, 向きのずれ e_psi, 時間 t]。
+  # （ros2 param set の Q0, Q1, Q2 で変更可）
+  #   Q[0] を上げると、横位置を目標（follow_center_of_drivable_area を参照）に強く寄せる。
+  #   Q[1] を上げると、向きを参照経路と平行に保とうとする。Q[0] に比べて大きいと、
+  #   横ずれの戻りが遅くなる。
+  #   Q[2] を上げると、短い時間で進もうとして速度を上げる。
+  Q: [3000000.0, 90000000.0, 100000.0]
+  # 入力の重み [速度 v, 曲率 kappa]。入力の大きさや変化ではなく、参照（trajectory の速度と曲率）
+  # からのずれにかかる。（R0, R1 で変更可）
+  #   R[1] を 0 にすると舵の動きを抑えるものがなくなり、AWSIM では直線で蛇行した。
+  #   値は小数点を付けて書く（1e8 と書くと、Python 版は文字列として読む）。
   R: [100000.0, 100000000.0]
-  a_min: -1.6 # m/s^2
-  a_max: 0.7 # m/s^2
-  delta_max_deg: 32.0 # degrees
-  steer_rate_max: 0.35 # rad/s
-  control_rate: 40.0 # Hz
+  # ホライズンの最後のステップの状態の重み [e_y, e_psi, t]。（QN0, QN1, QN2 で変更可）
+  QN: [1000000.0, 1000.0, 10000.0]
+  # 速度の上限 [km/h]。参照速度は「trajectory の速度」と「この値」の小さい方になる。
+  # （v_max で変更可）
+  v_max: 20.0
+  # 加速度指令の下限と上限 [m/s^2]。MPC の中の制約ではなく、MPC の速度指令から加速度指令を
+  # 作るときの上下限。a_min は停止要求を受けた後の減速にも使う。
+  a_min: -1.6
+  a_max: 0.7
+  # 横加速度の上限 [m/s^2]。各ステップの速度の上限を sqrt(ay_max / 曲率) にする。曲率には、
+  # 経路の曲率ではなく前回の解から予測した曲率を使う。上げるとカーブでの速度の上限が上がる。
+  # （ay_max で変更可）
+  ay_max: 6.5
+  # MPC が使う舵角の上限 [deg]。出力する指令は、これに steering_tire_angle_gain_var を掛けた値
+  # までになる。
+  delta_max_deg: 32.0
+  # 舵角速度の上限 [rad/s]。steering_tire_angle_gain_var で割った値を MPC が使う。
+  steer_rate_max: 0.35
+  # 制御周期の周波数 [Hz]。
+  control_rate: 40.0
+  # 出力する舵角指令に掛けるゲイン。車両の舵の効き方を補正する。0 より大きい値にする。
+  # （steering_tire_angle_gain_var で変更可）
   steering_tire_angle_gain_var: 1.639
   # steering_tire_angle_gain_var: 1.0
-  # accel_low_pass_gain: 0.1
-  # steer_low_pass_gain: 0.3
+  # 加速度指令と舵角指令のローパスフィルタのゲイン（0〜1）。1 でフィルタなし。小さくすると
+  # 指令がなめらかになるが、応答が遅れる。0 にすると指令が変わらなくなる。
+  # （同名のパラメータで変更可）
   accel_low_pass_gain: 1.0
   steer_low_pass_gain: 1.0
+  # accel_low_pass_gain: 0.1
+  # steer_low_pass_gain: 0.3
+  # 制御の遅れを補うために、ホライズンの起点を先にずらす waypoint の数。
+  # 距離でずらすので、補う時間は速度で変わる（遅いほど長くなる）。（wp_id_offset で変更可）
   wp_id_offset: 2
+  # true: 各ステップの速度の上限に、そのステップより先の最大の曲率を使う
+  # （カーブの手前から速度の上限が下がる）。false: そのステップの曲率だけを使う。
   use_max_kappa_pred: true
-  # Target of the lateral position. true: the center of the drivable area (the width of the road
-  # without the obstacles). false: the reference path (the trajectory) itself.
+  # 横位置の目標。true: 走行可能領域（道幅から障害物を除いた範囲）の中央。
+  # false: 参照経路（trajectory）そのもの。
   follow_center_of_drivable_area: true
 
+  # -------------------------------------------------------------------------
+  # チューニングの例（v_max, ay_max, Q, QN の組）
+  # 使うときは、上の v_max, ay_max, Q, QN の行と入れ替える。
+  # ラップタイムは R[1] を 1e8 に変える前（R[1] = 0）の計測値。
+  # -------------------------------------------------------------------------
 
   ## ---------- 究極 ------------- ##
   ## Lap1: 53s, Lap2: 47s
@@ -76,13 +126,13 @@ mpc:
   # Q: [1000000.0, 100000000.0, 850000.0]
   # QN: [1000000.0, 1000.0, 10000.0]
 
-  ## --------- 中速 -------------- ##
+  ## --------- 中速（現在の設定） -------------- ##
   ## Lap1: 67s, Lap2: 64s
 
-  v_max: 20.0
-  ay_max: 6.5
-  Q: [3000000.0, 90000000.0, 100000.0] # 低速だとインを攻めがちなので、あえて外に膨らむパラメータ
-  QN: [1000000.0, 1000.0, 10000.0]
+  # v_max: 20.0
+  # ay_max: 6.5
+  # Q: [3000000.0, 90000000.0, 100000.0] # 低速だとインを攻めがちなので、あえて外に膨らむパラメータ
+  # QN: [1000000.0, 1000.0, 10000.0]
 
   ## -------- 低速 -------------- ##
   ## Lap1: 86s
@@ -93,6 +143,9 @@ mpc:
   # QN: [1000000.0, 1000.0, 10000.0]
 
 v2x_obstacle_avoidance:
-  vehicle_radius: 0.5          # [m]
-  v_max_safety: 30.0           # [m/s]
-  position_jump_threshold: 5.0 # [m]
+  # 他車両を障害物として地図に描くときの半径 [m]。
+  vehicle_radius: 0.5
+  # 他車両の速度の推定値がこれ [m/s] を超えたら、異常値として速度 0 で扱う。
+  v_max_safety: 30.0
+  # 他車両の位置が前回からこれ [m] より大きく動いたら、位置が飛んだとみなして速度の推定をやり直す。
+  position_jump_threshold: 5.0
