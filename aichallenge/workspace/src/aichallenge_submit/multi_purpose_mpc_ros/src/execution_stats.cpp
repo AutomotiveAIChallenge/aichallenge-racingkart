@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <deque>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -62,14 +63,16 @@ std::vector<std::string> ExecutionStats::report() const
   char buffer[256];
   if (!periods_.empty()) {
     const Summary p = summarize(periods_);
-    // Same format as print_stats() in Python: the minimum rate comes from the maximum period.
+    // The minimum rate comes from the maximum period and the maximum rate from the minimum one.
     std::snprintf(
       buffer, sizeof(buffer),
       "Ave: %.2f Hz (%.2f ms), Min: %.2f Hz (%.2f ms), Max: %.2f Hz (%.2f ms)", 1.0 / p.average,
       p.average * 1000.0, 1.0 / p.max, p.max * 1000.0, 1.0 / p.min, p.min * 1000.0);
     lines.emplace_back(buffer);
   }
-  for (const auto & [label, times] : execution_times_) {
+  for (const auto & entry : execution_times_) {
+    const std::string & label = entry.first;
+    const std::deque<double> & times = entry.second;
     if (times.empty()) {
       continue;
     }

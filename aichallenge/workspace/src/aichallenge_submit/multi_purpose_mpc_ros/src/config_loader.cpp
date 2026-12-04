@@ -2,7 +2,7 @@
 
 #include <yaml-cpp/yaml.h>
 
-#include <array>
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -23,18 +23,20 @@ YAML::Node get(const YAML::Node & node, const std::string & key)
   return value;
 }
 
-template <std::size_t N>
-std::array<double, N> get_array(const YAML::Node & node, const std::string & key)
+// Reads the list of numbers of a key, which must have `size` values (e.g. Q: [1.0, 2.0, 3.0]).
+std::vector<double> get_numbers(
+  const YAML::Node & node, const std::string & key, const std::size_t size)
 {
   const YAML::Node value = get(node, key);
-  if (!value.IsSequence() || value.size() != N) {
-    throw std::runtime_error("config key " + key + " must have " + std::to_string(N) + " values");
+  if (!value.IsSequence() || value.size() != size) {
+    throw std::runtime_error(
+      "config key " + key + " must have " + std::to_string(size) + " values");
   }
-  std::array<double, N> result{};
-  for (std::size_t i = 0; i < N; ++i) {
-    result[i] = value[i].as<double>();
+  std::vector<double> numbers;
+  for (std::size_t i = 0; i < size; ++i) {
+    numbers.push_back(value[i].as<double>());
   }
-  return result;
+  return numbers;
 }
 
 // Reads the next token of the PGM header, skipping comments.
@@ -73,9 +75,12 @@ LoadedConfig load_config(const std::string & config_path, const bool use_obstacl
 
   const YAML::Node mpc = get(root, "mpc");
   c.horizon = get(mpc, "N").as<int>();
-  c.q = get_array<n_states>(mpc, "Q");
-  c.r = get_array<n_inputs>(mpc, "R");
-  c.qn = get_array<n_states>(mpc, "QN");
+  const std::vector<double> q = get_numbers(mpc, "Q", c.q.size());
+  const std::vector<double> r = get_numbers(mpc, "R", c.r.size());
+  const std::vector<double> qn = get_numbers(mpc, "QN", c.qn.size());
+  std::copy(q.begin(), q.end(), c.q.begin());
+  std::copy(r.begin(), r.end(), c.r.begin());
+  std::copy(qn.begin(), qn.end(), c.qn.begin());
   c.v_max_kmh = get(mpc, "v_max").as<double>();
   c.a_min = get(mpc, "a_min").as<double>();
   c.a_max = get(mpc, "a_max").as<double>();

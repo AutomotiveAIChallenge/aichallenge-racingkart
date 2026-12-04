@@ -9,7 +9,9 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -66,16 +68,15 @@ MpcControllerNode::MpcControllerNode(const rclcpp::NodeOptions & options)
     std::filesystem::path(config_path_).filename().c_str(), read_file(config_path_).c_str());
   config_ = load_config(config_path_, use_obstacle_avoidance);
   map_.emplace(load_occupancy_grid_map(package_share_directory() + "/" + config_.map_yaml_path));
-  if (use_obstacle_avoidance) {
-    // The OGM-based avoidance works with the trajectory input but has not been tested on the
-    // track yet.
-    RCLCPP_WARN(get_logger(), "obstacle avoidance with the trajectory input is not tested yet");
-  }
   if (config_.save_config) {
     save_config();
   }
 
-  declare_tuning_parameters();
+  declare_tuning_parameters(*this, config_.controller);
+  parameter_callback_ =
+    add_on_set_parameters_callback([this](const std::vector<rclcpp::Parameter> & parameters) {
+      return on_parameters(parameters);
+    });
   create_publishers_and_subscriptions();
 
   if (get_parameter("use_sim_time").as_bool()) {
@@ -83,74 +84,36 @@ MpcControllerNode::MpcControllerNode(const rclcpp::NodeOptions & options)
   }
   if (use_obstacle_avoidance) {
     log_banner(get_logger(), "USE_OBSTACLE_AVOIDANCE is enabled!");
+    // The OGM-based avoidance works with the trajectory input but has not been tested on the
+    // track yet.
+    RCLCPP_WARN(get_logger(), "obstacle avoidance with the trajectory input is not tested yet");
   }
-}
-
-void MpcControllerNode::declare_tuning_parameters()
-{
-  const MpcControllerConfig & c = config_.controller;
-  declare_parameter<double>("v_max", c.v_max_kmh);
-  declare_parameter<double>("steering_tire_angle_gain_var", c.steering_tire_angle_gain_var);
-  for (std::size_t i = 0; i < c.q.size(); ++i) {
-    declare_parameter<double>("Q" + std::to_string(i), c.q[i]);
-  }
-  for (std::size_t i = 0; i < c.r.size(); ++i) {
-    declare_parameter<double>("R" + std::to_string(i), c.r[i]);
-  }
-  for (std::size_t i = 0; i < c.qn.size(); ++i) {
-    declare_parameter<double>("QN" + std::to_string(i), c.qn[i]);
-  }
-  declare_parameter<double>("ay_max", c.ay_max);
-  declare_parameter<double>("accel_low_pass_gain", c.accel_low_pass_gain);
-  declare_parameter<double>("steer_low_pass_gain", c.steer_low_pass_gain);
-  declare_parameter<int>("wp_id_offset", c.wp_id_offset);
-
-  parameter_callback_ =
-    add_on_set_parameters_callback([this](const std::vector<rclcpp::Parameter> & parameters) {
-      return on_parameters(parameters);
-    });
 }
 
 rcl_interfaces::msg::SetParametersResult MpcControllerNode::on_parameters(
   const std::vector<rclcpp::Parameter> & parameters)
 {
-  rcl_interfaces::msg::SetParametersResult result;
-  result.successful = true;
-  if (!controller_) {
-    // The parameters may be set before the controller is created (same as Python).
-    RCLCPP_WARN(get_logger(), "skipped the parameter update: the MPC is not initialized yet");
-    return result;
+  // The config with the new values of the tuning parameters in this request.
+  MpcControllerConfig new_config = config_.controller;
+  std::vector<std::string> updated;
+  for (const rclcpp::Parameter & parameter : parameters) {
+    if (apply_tuning_parameter(new_config, parameter)) {
+      updated.push_back(
+        parameter.get_name() + " was updated to '" + parameter.value_to_string() + "'");
+    }
   }
 
-  TuningUpdate update;
-  for (const auto & p : parameters) {
-    const std::string & name = p.get_name();
-    if (name == "wp_id_offset" && p.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
-      update.wp_id_offset = static_cast<int>(p.as_int());
-    } else if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE) {
-      continue;
-    } else if (name == "v_max") {
-      update.v_max_kmh = p.as_double();
-    } else if (name == "steering_tire_angle_gain_var") {
-      update.steering_tire_angle_gain_var = p.as_double();
-    } else if (name == "Q0" || name == "Q1" || name == "Q2") {
-      update.q[static_cast<std::size_t>(name[1] - '0')] = p.as_double();
-    } else if (name == "R0" || name == "R1") {
-      update.r[static_cast<std::size_t>(name[1] - '0')] = p.as_double();
-    } else if (name == "QN0" || name == "QN1" || name == "QN2") {
-      update.qn[static_cast<std::size_t>(name[2] - '0')] = p.as_double();
-    } else if (name == "ay_max") {
-      update.ay_max = p.as_double();
-    } else if (name == "accel_low_pass_gain") {
-      update.accel_low_pass_gain = p.as_double();
-    } else if (name == "steer_low_pass_gain") {
-      update.steer_low_pass_gain = p.as_double();
-    } else {
-      continue;
-    }
-    RCLCPP_WARN(get_logger(), "%s was updated to '%s'", name.c_str(), p.value_to_string().c_str());
+  rcl_interfaces::msg::SetParametersResult result;
+  result.successful = true;
+  for (const std::string & message : updated) {
+    RCLCPP_WARN(get_logger(), "%s", message.c_str());
   }
-  controller_->update_tuning(update);
+  // Also kept in the config of the node, so that a change made before the controller is created
+  // (before the odometry and the trajectory arrive) is used when it is created.
+  config_.controller = new_config;
+  if (controller_) {
+    controller_->update_tuning(new_config);
+  }
   return result;
 }
 
@@ -184,6 +147,9 @@ void MpcControllerNode::create_publishers_and_subscriptions()
       [this](const V2XVehiclePositionArray::ConstSharedPtr msg) { on_v2x(msg); });
   }
 
+  // The timer of the control cycle. rclcpp::create_timer() with the clock of the node is used
+  // instead of create_wall_timer(): a wall timer always runs on the clock of the computer, but
+  // this timer follows the simulation time (/clock) when use_sim_time is true.
   const auto period = std::chrono::duration<double>(1.0 / config_.controller.control_rate);
   timer_ = rclcpp::create_timer(
     this, get_clock(), std::chrono::duration_cast<std::chrono::nanoseconds>(period),
@@ -219,8 +185,10 @@ void MpcControllerNode::on_timer()
   }
   const auto start = ExecutionStats::Clock::now();
   const ControlResult result = controller_->run(*odometry_, *trajectory_, now, control_enabled_);
-  stats_.add_execution_time(
-    "control", std::chrono::duration<double>(ExecutionStats::Clock::now() - start).count());
+  if (use_stats_) {
+    stats_.add_execution_time(
+      "control", std::chrono::duration<double>(ExecutionStats::Clock::now() - start).count());
+  }
 
   publish(result);
   write_logs(result.log_messages);
@@ -241,6 +209,9 @@ bool MpcControllerNode::try_create_controller(const rclcpp::Time & now)
       "cannot build the reference path from the received trajectory");
     return false;
   }
+  // The controller has its own copy of the map; the one kept for the creation is not needed any
+  // more.
+  map_.reset();
   for (const auto & msg : pending_v2x_) {
     write_logs(controller_->update_v2x(*msg));
   }
@@ -299,6 +270,9 @@ void MpcControllerNode::write_log(const LogMessage & message)
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
       break;
     case LogMessageKind::V2xVelocityTooHigh:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
+      break;
+    case LogMessageKind::QpSolverFailed:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), log_throttle_ms, "%s", text);
       break;
   }

@@ -7,7 +7,7 @@ namespace multi_purpose_mpc_ros
 {
 namespace
 {
-std::string to_python_float_string(const double v)
+std::string format_double(const double v)
 {
   std::ostringstream ss;
   ss << v;
@@ -42,9 +42,9 @@ std::vector<LogMessage> V2xVehicleTracker::update(
         buffer.clear();
         jumped = true;
         log_messages.push_back(
-          {LogMessageKind::V2xPositionJump,
-           "V2X: position jump for vehicle '" + id + "' (>" +
-             to_python_float_string(position_jump_threshold_) + " m) — velocity reset"});
+          {LogMessageKind::V2xPositionJump, "V2X: position jump for vehicle '" + id + "' (>" +
+                                              format_double(position_jump_threshold_) +
+                                              " m) — velocity reset"});
       }
     }
 
@@ -61,9 +61,9 @@ std::vector<LogMessage> V2xVehicleTracker::update(
         const double vy = (buffer[1].y - buffer[0].y) / dt;
         if (std::hypot(vx, vy) > v_max_safety_) {
           log_messages.push_back(
-            {LogMessageKind::V2xVelocityTooHigh,
-             "V2X: velocity for vehicle '" + id + "' exceeds " +
-               to_python_float_string(v_max_safety_) + " m/s — clamped to zero"});
+            {LogMessageKind::V2xVelocityTooHigh, "V2X: velocity for vehicle '" + id + "' exceeds " +
+                                                   format_double(v_max_safety_) +
+                                                   " m/s — clamped to zero"});
         } else {
           velocity = Velocity{vx, vy};
         }
@@ -77,7 +77,7 @@ std::vector<LogMessage> V2xVehicleTracker::update(
 }
 
 std::vector<std::pair<std::string, std::vector<Point2d>>> V2xVehicleTracker::predict_all(
-  const std::vector<double> & t_samples) const
+  const std::vector<double> & prediction_times) const
 {
   std::vector<std::pair<std::string, std::vector<Point2d>>> predictions;
   for (const auto & id : active_) {
@@ -87,7 +87,7 @@ std::vector<std::pair<std::string, std::vector<Point2d>>> V2xVehicleTracker::pre
       const Sample & last = samples->second.back();
       const auto v = velocities_.find(id);
       const Velocity velocity = (v != velocities_.end()) ? v->second : Velocity{};
-      for (const double t : t_samples) {
+      for (const double t : prediction_times) {
         points.push_back(Point2d{last.x + velocity.vx * t, last.y + velocity.vy * t});
       }
     }
