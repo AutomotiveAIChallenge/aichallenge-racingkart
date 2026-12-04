@@ -26,7 +26,6 @@ enum class LogMessageKind {
   CommandNotFinite,
 };
 
-// Message printed by the Python implementation, returned to the caller instead of being logged.
 struct LogMessage
 {
   LogMessageKind kind{};
