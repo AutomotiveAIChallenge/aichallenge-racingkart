@@ -4,6 +4,7 @@
 // Thin wrapper of the OSQP C API (core, independent of the MPC): CSC matrices and solve_qp(),
 // which solves a QP with the default settings of OSQP.
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,9 @@ struct QpSolution
   std::string status_text;
   // false when the problem is primal or dual infeasible, or when OSQP failed. x is empty then.
   bool has_solution{false};
+  // true when x is used although OSQP did not converge to its tolerances (e.g. "solved
+  // inaccurate" after the maximum number of iterations).
+  bool inaccurate{false};
   // true when OSQP failed to set up or to run (e.g. NaN in the problem or l > u). status_text
   // tells which.
   bool failed{false};
@@ -57,7 +61,10 @@ struct QpSolution
 // Sets up a new OSQP workspace with the default settings (verbose off) and solves the problem.
 // Infinite bounds are clipped to OSQP_INFTY.
 // A failure of OSQP is returned in the solution (failed) instead of being thrown.
-QpSolution solve_qp(const QpProblem & problem);
+// max_iterations replaces the default of OSQP (4000) when it is set; the tests lower it to get a
+// solution without convergence.
+QpSolution solve_qp(
+  const QpProblem & problem, const std::optional<int> & max_iterations = std::nullopt);
 
 }  // namespace multi_purpose_mpc_ros
 

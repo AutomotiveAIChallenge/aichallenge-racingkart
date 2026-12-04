@@ -63,8 +63,22 @@ TEST(OsqpSolver, SolvesBoxConstrainedQuadratic)
   const QpSolution actual = solve_qp(problem);
 
   ASSERT_TRUE(actual.has_solution);
+  EXPECT_FALSE(actual.inaccurate);
   ASSERT_EQ(actual.x.size(), 1U);
   EXPECT_NEAR(actual.x[0], expected_x, 1e-3);
+}
+
+TEST(OsqpSolver, SolutionWithoutConvergenceIsReturnedAsInaccurate)
+{
+  // One iteration is not enough to converge; the iterate is returned as the solution.
+  const QpProblem problem = make_one_variable_problem(single_constraint_on_x, {0.0}, {0.5});
+  const int max_iterations = 1;
+
+  const QpSolution actual = solve_qp(problem, max_iterations);
+
+  ASSERT_TRUE(actual.has_solution);
+  EXPECT_TRUE(actual.inaccurate);
+  EXPECT_EQ(actual.x.size(), 1U);
 }
 
 TEST(OsqpSolver, PrimalInfeasibleProblemHasNoSolution)

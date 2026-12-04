@@ -132,7 +132,7 @@ Mpc::Attempt Mpc::solve_with_margin(
     horizon, start.wp_id, start.spatial_state, kappa_pred, std::move(path_bounds.bounds)};
   Attempt attempt;
   attempt.problem = build_qp(path, params_.qp, inputs);
-  attempt.solution = solve_qp(attempt.problem);
+  attempt.solution = solve_qp(attempt.problem, params_.max_iterations);
   attempt.log_messages = std::move(path_bounds.log_messages);
   return attempt;
 }
@@ -183,6 +183,11 @@ std::vector<LogMessage> Mpc::collect_log_messages(const SolveAttempts & attempts
   if (attempts.first_qp_solver_error) {
     messages.push_back(
       {LogMessageKind::QpSolverFailed, "QP solver failed: " + *attempts.first_qp_solver_error});
+  }
+  if (attempts.solution.inaccurate) {
+    messages.push_back(
+      {LogMessageKind::QpSolutionInaccurate,
+       "QP solution is used without convergence: " + attempts.solution.status_text});
   }
   return messages;
 }

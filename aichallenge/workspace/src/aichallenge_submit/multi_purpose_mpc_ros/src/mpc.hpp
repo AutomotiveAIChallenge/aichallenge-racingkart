@@ -28,6 +28,8 @@ struct MpcParams
   bool use_obstacle_avoidance{false};
   double wheel_base{0.0};     // [m]
   double vehicle_width{0.0};  // [m]
+  // Maximum number of iterations of OSQP; its default (4000) when not set.
+  std::optional<int> max_iterations;
 };
 
 // Input of one solve: the pose of the vehicle and the index of its nearest waypoint
@@ -123,7 +125,8 @@ private:
   SolveAttempts solve_with_relaxation(
     const ReferencePath & path, const OccupancyGridMap & map, const HorizonStart & start,
     int horizon) const;
-  // Messages of the cycle: those of the path bounds and the relaxation, and a failure of OSQP.
+  // Messages of the cycle: those of the path bounds and the relaxation, a failure of OSQP and a
+  // solution used without convergence.
   static std::vector<LogMessage> collect_log_messages(const SolveAttempts & attempts);
   // Keeps the inputs of the solution and returns its first command.
   MpcCommand use_solution(const QpSolution & solution, int horizon);

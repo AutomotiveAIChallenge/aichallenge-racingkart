@@ -372,6 +372,22 @@ TEST(Mpc, NoControlSignalIsReportedEveryHundredUnsolvedCycles)
   }
 }
 
+TEST(Mpc, SolutionWithoutConvergenceIsUsedAndReported)
+{
+  // With one iteration OSQP does not converge. Its iterate is used as the solution, and the cycle
+  // is reported.
+  Fixture f(pose_left_of_path);
+  MpcParams params = make_params();
+  params.max_iterations = 1;
+  Mpc mpc(params);
+
+  const MpcResult actual = mpc.compute_control(f.path, f.map, f.state);
+
+  ASSERT_TRUE(actual.solved);
+  EXPECT_TRUE(actual.solution.inaccurate);
+  EXPECT_EQ(count_messages(actual, LogMessageKind::QpSolutionInaccurate), 1U);
+}
+
 TEST(Mpc, WpIdOffsetIsAppliedOncePerCycle)
 {
   // The problem is built 6 times (the first solve and 5 relaxed ones), but the horizon starts
