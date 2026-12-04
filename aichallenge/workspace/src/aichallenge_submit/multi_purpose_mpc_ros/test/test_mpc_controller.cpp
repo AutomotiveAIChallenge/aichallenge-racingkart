@@ -383,15 +383,15 @@ TEST(MpcController, VMaxUpdateKeepsReferenceVelocityOfTrajectory)
 
 TEST(MpcController, SteeringGainUpdateRescalesSteeringRateLimit)
 {
-  // The last upper bound of the QP is the steering change per cycle,
-  // steer_rate_max / gain / control_rate.
+  // The last upper bound of the QP is the steering change per step: steer_rate_max / gain times
+  // the time of a step (waypoints 0.5 m apart at the cruise velocity).
   const MpcControllerConfig config = make_default_config();
   Driver driver(config, cruise_velocity);
   const double new_gain = 2.0;
   MpcControllerConfig new_config = config;
   new_config.steering_tire_angle_gain_var = new_gain;
   driver.controller().update_tuning(new_config);
-  const double expected = config.steer_rate_max / new_gain / config.control_rate;
+  const double expected = config.steer_rate_max / new_gain * (0.5 / cruise_velocity);
 
   const ControlResult actual = driver.run(cruise_velocity);
 

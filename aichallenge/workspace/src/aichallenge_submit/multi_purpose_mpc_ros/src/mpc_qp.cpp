@@ -53,6 +53,8 @@ struct Step
   LinearizedModel model;
   double v_ref{0.0};      // [m/s], limited to v_max
   double kappa_ref{0.0};  // [1/m]
+  // Time to travel the step at v_ref [s]; infinite where v_ref is 0.
+  double time{0.0};
 };
 
 std::vector<Step> linearize_along_path(
@@ -67,6 +69,7 @@ std::vector<Step> linearize_along_path(
     step.kappa_ref = current.kappa;
     step.v_ref = std::clamp(current.v_ref, 0.0, params.v_max);
     step.model = linearize(step.v_ref, step.kappa_ref, delta_s);
+    step.time = (step.v_ref == 0.0) ? inf : delta_s / step.v_ref;
     steps.push_back(step);
   }
   return steps;
@@ -183,14 +186,15 @@ void set_input_bounds(
   }
 }
 
-// Steering rate: the steering can change by the rate limit times the control period from a step
-// to the next one.
+// Steering rate: the steering can change by the rate limit times the time of the step from n to
+// n + 1. There is no limit where the step takes no finite time.
 void set_steering_rate_bounds(
-  const QpParams & params, const QpLayout & layout, std::vector<double> & l,
-  std::vector<double> & u)
+  const QpParams & params, const QpLayout & layout, const std::vector<Step> & steps,
+  std::vector<double> & l, std::vector<double> & u)
 {
-  const double max_delta_change = params.max_steering_rate * params.control_period;
   for (std::size_t n = 0; n + 1 < layout.horizon; ++n) {
+    const double max_delta_change =
+      std::isfinite(steps[n].time) ? params.max_steering_rate * steps[n].time : inf;
     const std::size_t row = layout.rate_row(n);
     l[row] = -max_delta_change;
     u[row] = max_delta_change;
@@ -251,7 +255,7 @@ QpProblem build_qp(const ReferencePath & path, const QpParams & params, const Qp
   set_dynamics_bounds(inputs, layout, steps, problem.l, problem.u);
   set_state_bounds(inputs, layout, problem.l, problem.u);
   set_input_bounds(params, inputs, layout, problem.l, problem.u);
-  set_steering_rate_bounds(params, layout, problem.l, problem.u);
+  set_steering_rate_bounds(params, layout, steps, problem.l, problem.u);
   return problem;
 }
 

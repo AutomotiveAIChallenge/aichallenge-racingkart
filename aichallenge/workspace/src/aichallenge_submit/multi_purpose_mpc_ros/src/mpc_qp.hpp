@@ -33,7 +33,6 @@ struct QpParams
   double kappa_max{0.0};              // tan(delta_max) / wheel_base [1/m]
   double ay_max{0.0};                 // lateral acceleration limit [m/s^2]
   double max_steering_rate{0.0};      // [rad/s], already divided by the steering gain
-  double control_period{0.0};         // [s]
   // Limit the speed of each step by the largest predicted curvature of the later steps.
   bool use_max_kappa_pred{true};
 };
@@ -61,7 +60,8 @@ struct QpInputs
 //                               the constant term c_n = B_n u_ref,n - f_n of the linearized model
 //   bounds           3 (N + 1)  states: e_y_0 = initial e_y, path bounds for e_y_1 ... e_y_N
 //                    2 N        inputs: 0 <= v_n <= speed limit, |kappa_n| <= kappa_max
-//   steering rate    N - 1      |kappa_{n+1} - kappa_n| <= max_steering_rate * control_period
+//   steering rate    N - 1      |kappa_{n+1} - kappa_n| <= max_steering_rate * (time of step n),
+//                               the time to travel the step at the reference velocity
 // QpLayout gives the positions in this layout.
 
 // Positions of the states in x_n and of the inputs in u_n.

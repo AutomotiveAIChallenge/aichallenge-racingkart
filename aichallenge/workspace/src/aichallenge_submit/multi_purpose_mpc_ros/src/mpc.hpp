@@ -26,8 +26,9 @@ struct MpcParams
   QpParams qp;
   int wp_id_offset{0};  // waypoints skipped to compensate the delay
   bool use_obstacle_avoidance{false};
-  double wheel_base{0.0};     // [m]
-  double vehicle_width{0.0};  // [m]
+  double wheel_base{0.0};      // [m]
+  double vehicle_width{0.0};   // [m]
+  double control_period{0.0};  // [s]
   // Maximum number of iterations of OSQP; its default (4000) when not set.
   std::optional<int> max_iterations;
 };

@@ -202,7 +202,7 @@ Mpc::MpcCommand Mpc::use_solution(const QpSolution & solution, const int horizon
   // The steering angle of the first input, limited to the change that is possible in one control
   // period from the previous command.
   const double steering = to_steering(previous_inputs_[InputIndex::kappa]);
-  const double max_delta_change = params_.qp.max_steering_rate * params_.qp.control_period;
+  const double max_delta_change = params_.qp.max_steering_rate * params_.control_period;
   previous_steering_ = std::clamp(
     steering, previous_steering_ - max_delta_change, previous_steering_ + max_delta_change);
   return MpcCommand{previous_inputs_[InputIndex::v], previous_steering_};

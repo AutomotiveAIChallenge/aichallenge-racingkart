@@ -57,7 +57,7 @@ MpcParams make_params()
   p.qp.use_max_kappa_pred = true;
   p.wheel_base = 1.087;
   p.vehicle_width = vehicle_width;
-  p.qp.control_period = control_period;
+  p.control_period = control_period;
   return p;
 }
 

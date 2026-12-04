@@ -43,7 +43,7 @@ MpcParams make_params()
   p.use_obstacle_avoidance = false;
   p.wheel_base = wheel_base;
   p.vehicle_width = 1.0;
-  p.qp.control_period = control_period;
+  p.control_period = control_period;
   return p;
 }
 
