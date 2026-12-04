@@ -10,6 +10,9 @@ namespace multi_purpose_mpc_ros
 namespace
 {
 constexpr double eps = 1e-12;
+// The trajectory of a circular path is taken as closed (the first point again at the end) when
+// its last point is nearer than this to the first one [m].
+constexpr double closed_path_tolerance = 1e-6;
 
 // num values from start towards stop at equal steps; stop itself is not included.
 std::vector<double> linspace_without_endpoint(const double start, const double stop, const int num)
@@ -26,44 +29,51 @@ std::vector<double> linspace_without_endpoint(const double start, const double s
   return values;
 }
 
-// Resamples the points at the given resolution. For a circular path, the first points are
-// appended to the end so that there is no gap between the start and the end.
+// Resamples the points at the given resolution. A circular path also gets the segment from the
+// last point back to the first one.
 std::vector<Point2d> resample(
   std::vector<double> x, std::vector<double> y, const ReferencePathParams & params)
 {
-  if (params.circular) {
-    const std::size_t n_append =
-      std::min(static_cast<std::size_t>(params.smoothing_distance) * 3, x.size());
-    x.insert(x.end(), x.begin(), x.begin() + static_cast<std::ptrdiff_t>(n_append));
-    y.insert(y.end(), y.begin(), y.begin() + static_cast<std::ptrdiff_t>(n_append));
+  const double gap = std::hypot(x.back() - x.front(), y.back() - y.front());
+  if (params.circular && x.size() > 1 && gap < closed_path_tolerance) {
+    // The copy of the first point would become a second waypoint at the same position.
+    x.pop_back();
+    y.pop_back();
   }
+  const std::size_t n = x.size();
+  const std::size_t n_segments = params.circular ? n : n - 1;
   std::vector<Point2d> points;
-  for (std::size_t i = 0; i + 1 < x.size(); ++i) {
-    const double dx = x[i + 1] - x[i];
-    const double dy = y[i + 1] - y[i];
+  for (std::size_t i = 0; i < n_segments; ++i) {
+    const std::size_t next = (i + 1) % n;
+    const double dx = x[next] - x[i];
+    const double dy = y[next] - y[i];
     const int n_wp =
       std::max(1, static_cast<int>(std::sqrt(dx * dx + dy * dy) / params.resolution));
-    const std::vector<double> sx = linspace_without_endpoint(x[i], x[i + 1], n_wp);
-    const std::vector<double> sy = linspace_without_endpoint(y[i], y[i + 1], n_wp);
+    const std::vector<double> sx = linspace_without_endpoint(x[i], x[next], n_wp);
+    const std::vector<double> sy = linspace_without_endpoint(y[i], y[next], n_wp);
     for (int k = 0; k < n_wp; ++k) {
       points.push_back(Point2d{sx[static_cast<std::size_t>(k)], sy[static_cast<std::size_t>(k)]});
     }
   }
-  points.push_back(Point2d{x.back(), y.back()});
+  if (!params.circular) {
+    points.push_back(Point2d{x.back(), y.back()});
+  }
   return points;
 }
 
-// Moving average over 2 * smoothing_distance + 1 points. The path loses smoothing_distance points
-// at each end.
+// Moving average over 2 * smoothing_distance + 1 points. An open path loses smoothing_distance
+// points at each end; the window of a circular path wraps around, so no point is lost.
 std::vector<Point2d> smooth(const std::vector<Point2d> & points, const ReferencePathParams & params)
 {
   const int n = static_cast<int>(points.size());
   const int sd = params.smoothing_distance;
+  const int first = params.circular ? 0 : sd;
+  const int last = params.circular ? n : n - sd;
   std::vector<Point2d> smoothed;
-  for (int id = sd; id < n - sd; ++id) {
+  for (int id = first; id < last; ++id) {
     Point2d sum{0.0, 0.0};
     for (int k = -sd; k <= sd; ++k) {
-      const Point2d & p = points[static_cast<std::size_t>(id + k)];
+      const Point2d & p = points[static_cast<std::size_t>(positive_mod(id + k, n))];
       sum.x += p.x;
       sum.y += p.y;
     }
@@ -72,24 +82,25 @@ std::vector<Point2d> smooth(const std::vector<Point2d> & points, const Reference
   return smoothed;
 }
 
-// Makes the waypoints (position, direction and curvature) from the points. There is no point
-// after the last one, which only gives the direction, and no point before the first one, which
-// has zero curvature.
-std::vector<Waypoint> construct_waypoints(const std::vector<Point2d> & points)
+// Makes the waypoints (position, direction and curvature) from the points. An open path has no
+// point after the last one, which only gives the direction, and no point before the first one,
+// which has zero curvature. The points of a circular path wrap around, so every point is a
+// waypoint with a curvature.
+std::vector<Waypoint> construct_waypoints(const std::vector<Point2d> & points, const bool circular)
 {
   const int n = static_cast<int>(points.size());
   std::vector<Waypoint> waypoints;
-  for (int id = 0; id < n - 1; ++id) {
+  for (int id = 0; id < (circular ? n : n - 1); ++id) {
     const Point2d & current = points[static_cast<std::size_t>(id)];
-    const Point2d & next = points[static_cast<std::size_t>(id + 1)];
+    const Point2d & next = points[static_cast<std::size_t>((id + 1) % n)];
     const double dx_ahead = next.x - current.x;
     const double dy_ahead = next.y - current.y;
     const double psi = std::atan2(dy_ahead, dx_ahead);
     const double dist_ahead = std::sqrt(dx_ahead * dx_ahead + dy_ahead * dy_ahead);
 
     double kappa = 0.0;
-    if (id > 0) {
-      const Point2d & prev = points[static_cast<std::size_t>(id - 1)];
+    if (circular || id > 0) {
+      const Point2d & prev = points[static_cast<std::size_t>(positive_mod(id - 1, n))];
       const double angle_behind = std::atan2(current.y - prev.y, current.x - prev.x);
       const double angle_dif = normalize_angle(psi - angle_behind);
       kappa = angle_dif / (dist_ahead + eps);
@@ -207,7 +218,8 @@ std::optional<ReferencePath> ReferencePath::create(
   if (x.empty() || x.size() != y.size() || x.size() != v.size()) {
     return std::nullopt;
   }
-  std::vector<Waypoint> waypoints = construct_waypoints(smooth(resample(x, y, params), params));
+  std::vector<Waypoint> waypoints =
+    construct_waypoints(smooth(resample(x, y, params), params), params.circular);
   // A path with fewer than 3 waypoints is not accepted.
   if (waypoints.size() < 3) {
     return std::nullopt;

@@ -134,6 +134,27 @@ TEST(Mpc, OpenPathNearEndUsesBoundsOfLastWaypoint)
   EXPECT_DOUBLE_EQ(actual.problem.u[index_of_e_y1_bound], expected_ub);
 }
 
+TEST(Mpc, HorizonOnCircularPathContinuesAcrossSeam)
+{
+  // The vehicle is on the last waypoint, so the whole horizon is after the seam. Every step of
+  // the prediction stays on the circle (its radius is 0.992 x 5 m after the smoothing).
+  const OccupancyGridMap map = test::make_open_map();
+  const ReferencePath path = *test::make_circle_path(map);
+  const Waypoint & last = path.waypoints().back();
+  VehicleState state;
+  state.pose = Pose2d{last.x, last.y, last.psi};
+  state.wp_id = path.size() - 1;
+  Mpc mpc(make_params());
+
+  const MpcResult actual = mpc.compute_control(path, map, state);
+
+  ASSERT_TRUE(actual.solved);
+  ASSERT_TRUE(actual.prediction.has_value());
+  for (const Point2d & p : *actual.prediction) {
+    EXPECT_NEAR(std::hypot(p.x - 10.0, p.y - 10.0), 0.992 * test::circle_radius, 0.05);
+  }
+}
+
 TEST(Mpc, FullHorizonAfterShortHorizonIsSolved)
 {
   // The previous solution has only 3 steps; the curvature of its last step is used for the

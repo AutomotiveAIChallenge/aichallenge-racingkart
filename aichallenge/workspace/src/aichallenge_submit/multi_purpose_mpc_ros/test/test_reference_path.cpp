@@ -10,6 +10,7 @@ namespace multi_purpose_mpc_ros
 {
 namespace
 {
+using test::circle_points;
 using test::circle_radius;
 using test::distance_to_band_wall;
 using test::make_band_map;
@@ -54,10 +55,37 @@ TEST(ReferencePath, CircleHasCurvatureOfInverseRadius)
   const auto path = make_circle_path(map);
 
   ASSERT_TRUE(path.has_value());
-  // The first waypoint always has zero curvature (no previous point).
-  for (int i = 1; i < path->size(); ++i) {
+  for (int i = 0; i < path->size(); ++i) {
     EXPECT_NEAR(path->get_waypoint(i).kappa, expected_kappa, 0.003) << "waypoint " << i;
   }
+}
+
+TEST(ReferencePath, CircularPathHasOneWaypointPerPointWithoutGapAtSeam)
+{
+  // The last waypoint is followed by the first one at the same distance as the other waypoints.
+  const OccupancyGridMap map = make_open_map();
+
+  const auto path = make_circle_path(map);
+
+  ASSERT_TRUE(path.has_value());
+  ASSERT_EQ(path->size(), circle_points);
+  const Waypoint & first = path->waypoints().front();
+  const Waypoint & second = path->get_waypoint(1);
+  const Waypoint & last = path->waypoints().back();
+  const double expected_step = std::hypot(second.x - first.x, second.y - first.y);
+  EXPECT_NEAR(std::hypot(first.x - last.x, first.y - last.y), expected_step, 1e-9);
+}
+
+TEST(ReferencePath, CircularPathIgnoresFirstPointRepeatedAtEnd)
+{
+  // A closed trajectory (the first point again at the end) gives the same waypoints.
+  const OccupancyGridMap map = make_open_map();
+  const bool close_trajectory = true;
+
+  const auto path = make_circle_path(map, close_trajectory);
+
+  ASSERT_TRUE(path.has_value());
+  EXPECT_EQ(path->size(), circle_points);
 }
 
 TEST(ReferencePath, WidthIsDistanceToNearestOccupiedCellOnEachSide)
