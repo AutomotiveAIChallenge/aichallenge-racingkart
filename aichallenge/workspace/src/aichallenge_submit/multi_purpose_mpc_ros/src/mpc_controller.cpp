@@ -188,8 +188,8 @@ PathRebuildResult MpcController::rebuild_reference_path(
   const autoware_auto_planning_msgs::msg::Trajectory & trajectory)
 {
   if (config_.use_obstacle_avoidance) {
-    // Build the static corridor on the map without obstacles. The obstacles are drawn again
-    // below.
+    // Build the static corridor on the map without obstacles. run() draws the obstacles again
+    // after this function (obstacles_updated_).
     map_.reset();
     obstacles_updated_ = true;
   }

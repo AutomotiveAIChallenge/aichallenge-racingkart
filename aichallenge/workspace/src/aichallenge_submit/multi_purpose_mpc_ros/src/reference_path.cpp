@@ -15,6 +15,9 @@ constexpr double eps = 1e-12;
 constexpr double closed_path_tolerance = 1e-6;
 
 // num values from start towards stop at equal steps; stop itself is not included.
+// The branch for step == 0 only follows the implementation of numpy.linspace. The step is 0
+// only when start and stop are equal (or differ by less than a double can divide), and then
+// both branches give start, so the branch has no effect in practice.
 std::vector<double> linspace_without_endpoint(const double start, const double stop, const int num)
 {
   std::vector<double> values(static_cast<std::size_t>(num));

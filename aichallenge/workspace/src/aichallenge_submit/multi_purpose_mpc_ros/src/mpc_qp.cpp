@@ -31,7 +31,8 @@ MatrixEntry entry(const std::size_t row, const std::size_t col, const double val
   return MatrixEntry{static_cast<int>(row), static_cast<int>(col), value};
 }
 
-// Throws std::logic_error when the inputs are shorter or longer than the horizon.
+// Throws std::logic_error when the horizon is shorter than one step, the path bounds do not have
+// one value for each step, or kappa_pred has fewer values than the horizon.
 void check_input_sizes(const QpInputs & inputs)
 {
   if (inputs.horizon < 1) {
@@ -186,8 +187,9 @@ void set_input_bounds(
   }
 }
 
-// Steering rate: the steering can change by the rate limit times the time of the step from n to
-// n + 1. There is no limit where the step takes no finite time.
+// Steering rate: between the steps n and n + 1 the curvature can change by the rate limit times
+// the time of step n (the limit of the steering angle is applied to the curvature as it is).
+// There is no limit where the step takes no finite time.
 void set_steering_rate_bounds(
   const QpParams & params, const QpLayout & layout, const std::vector<Step> & steps,
   std::vector<double> & l, std::vector<double> & u)

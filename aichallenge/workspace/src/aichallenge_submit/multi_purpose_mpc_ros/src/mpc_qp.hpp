@@ -33,7 +33,8 @@ struct QpParams
   double kappa_max{0.0};              // tan(delta_max) / wheel_base [1/m]
   double ay_max{0.0};                 // lateral acceleration limit [m/s^2]
   double max_steering_rate{0.0};      // [rad/s], already divided by the steering gain
-  // Limit the speed of each step by the largest predicted curvature of the later steps.
+  // Limit the speed of each step by the largest predicted curvature of this step and the later
+  // ones.
   bool use_max_kappa_pred{true};
   // Target of the lateral position e_y. false: 0, the reference path itself. true: the middle of
   // the path bounds (the center of the drivable area, which moves away from obstacles).

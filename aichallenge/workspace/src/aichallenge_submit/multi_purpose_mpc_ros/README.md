@@ -105,6 +105,7 @@ C++ 版のソースは `src/` にあります。1 制御周期の処理は、次
 - `reference_path.cpp`：trajectory から waypoint（位置・向き・曲率・道幅・速度）を作る。
 - `tuning.cpp`：`ros2 param set` で変えられるパラメータの宣言・反映・値の検査。パラメータを足すときはここを直す。
 - `config_loader.cpp`：config.yaml と地図の読み込み。
+- `execution_stats.cpp`：制御周期と処理時間の計測（`use_stats` が true のときにログに出す）。
 - `message_conversion.cpp`：ROS メッセージと MPC の型の変換。
 - `occupancy_grid_map.cpp`、`geometry.cpp`、`v2x_vehicle_tracker.cpp`：地図、幾何の補助関数、V2X の他車両の追跡。
 

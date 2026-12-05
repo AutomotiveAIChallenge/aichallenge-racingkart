@@ -4,7 +4,7 @@
 // Path bounds (core): the bounds of e_y for each step of the horizon, from the drivable width of
 // the waypoints (simple_path_bounds) or from the map with obstacles (obstacle_path_bounds).
 // The search of the free segments around the obstacles is geometry on the occupancy grid map, not
-// MPC; to follow the MPC, the two declarations below are enough.
+// MPC; to follow the MPC, the declarations below are enough.
 
 #include "geometry.hpp"
 #include "log_message.hpp"

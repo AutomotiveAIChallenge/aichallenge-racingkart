@@ -104,7 +104,7 @@ TEST(ClosedLoop, VehicleOnCircularPathKeepsLapping)
 {
   // The vehicle starts on the circle (radius 0.992 x 5 m after the smoothing) and drives for 40 s.
   // It laps more than twice, so the horizon crosses the seam of the circular path many times.
-  // With these weights it drives about 0.5 m to the inside of the curve and stays there. (This
+  // With these weights it drives about 0.3 m to the inside of the curve and stays there. (This
   // offset changes with the weight of the heading error Q[1] and hardly with that of the time
   // Q[2]; why is not known.)
   const OccupancyGridMap map = make_open_map();

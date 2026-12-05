@@ -91,9 +91,6 @@ MpcControllerNode::MpcControllerNode(const rclcpp::NodeOptions & options)
   }
   if (use_obstacle_avoidance) {
     log_banner(get_logger(), "USE_OBSTACLE_AVOIDANCE is enabled!");
-    // The OGM-based avoidance works with the trajectory input but has not been tested on the
-    // track yet.
-    RCLCPP_WARN(get_logger(), "obstacle avoidance with the trajectory input is not tested yet");
   }
 }
 

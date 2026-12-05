@@ -1,6 +1,6 @@
 # MPC コントローラ設計（multi_purpose_mpc_ros）
 
-> 仕様ドキュメント（現仕様の正）。最終確認: 2026-12-04。文書運用方針は [docs/README.md](../README.md) を参照。
+> 仕様ドキュメント（現仕様の正）。最終確認: 2026-12-05。文書運用方針は [docs/README.md](../README.md) を参照。
 
 `multi_purpose_mpc_ros` の内部設計（構成、処理の流れ、QP の定式化、各モジュールの責務、設定、テスト、既知の問題）を記述する。launch での組み込み方やトピック互換性などの統合仕様は [mpc-integration.md](mpc-integration.md) を参照。
 
@@ -23,7 +23,7 @@
 | C++ 版（既定） | `mpc_controller_node`（composable node `multi_purpose_mpc_ros::MpcControllerNode`） | ROS パラメータ `config_path` | 既定の実装 |
 | Python 版（`use_cpp_mpc:=false`） | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 | 移植元 |
 
-C++ 版は Python 版と同じ結果を出すように移植し、その後、既知の問題の一部を C++ 版だけで直した（[既知の問題](#既知の問題)）。ノード名、トピック、config ファイル、ROS パラメータは両方で同じ。違いは [Python 版との違い](#python-版との違い) にまとめた。
+C++ 版は Python 版と同じ結果を出すように移植し、その後、既知の問題の一部を C++ 版だけで直した（[既知の問題](#既知の問題)）。ノード名、トピック、config ファイル、ROS パラメータは両方で同じ。違いは [Python 版との違い](#python-版との違い) にまとめた。移植した時点の C++ 版から変えた点の一覧は、最後の [C++ 移植後のリファクタリングで変わったもの](#c-移植後のリファクタリングで変わったもの) にある。
 
 ## ディレクトリ構成
 
@@ -104,7 +104,7 @@ multi_purpose_mpc_ros/
 | `config_path` | なし（必須） | config ファイルのパス（C++ 版のみ。Python 版は `--config_path` 引数） |
 | `use_obstacle_avoidance` | false | V2X による他車両回避を有効化 |
 | `use_stats` | false | 制御周期と処理時間のログ出力（1000 周期ごと） |
-| `v_max`, `Q0`〜`Q2`, `R0`, `R1`, `QN0`〜`QN2`, `ay_max`, `accel_low_pass_gain`, `steer_low_pass_gain`, `steering_tire_angle_gain_var`, `wp_id_offset` | config の値 | 実行中に `ros2 param set` で変更可能（チューニング用）。MPC を作る前の変更は、作るときに使われる。C++ 版は、起動時に与えた値（launch の `<param>` や `--ros-args -p`）も config の値の代わりに使う（Python 版はパラメータに表示されるだけで、MPC は config の値を使う）。C++ 版は範囲外の値を拒否する（負の `v_max`・重み・`ay_max`・`wp_id_offset`、0 以下の `steering_tire_angle_gain_var`、0〜1 の外のローパスのゲイン、NaN と無限大。`ros2 param set` は失敗して理由を表示し、値は変わらない。起動時の値が範囲外なら、例外でノードの起動を止める） |
+| `v_max`, `Q0`〜`Q2`, `R0`, `R1`, `QN0`〜`QN2`, `ay_max`, `accel_low_pass_gain`, `steer_low_pass_gain`, `steering_tire_angle_gain_var`, `wp_id_offset` | config の値 | 実行中に `ros2 param set` で変更可能（チューニング用）。C++ 版は、MPC を作る前の変更も作るときに使う（Python 版は捨てる）。C++ 版は、起動時に与えた値（launch の `<param>` や `--ros-args -p`）も config の値の代わりに使う（Python 版はパラメータに表示されるだけで、MPC は config の値を使う）。C++ 版は範囲外の値を拒否する（負の `v_max`・重み・`ay_max`・`wp_id_offset`、0 以下の `steering_tire_angle_gain_var`、0〜1 の外のローパスのゲイン、NaN と無限大。`ros2 param set` は失敗して理由を表示し、値は変わらない。起動時の値が範囲外なら、例外でノードの起動を止める） |
 
 ## config のキー
 
@@ -152,7 +152,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
 | 外から見た仕様は Python 版と同じ | config.yaml、トピック名、ROS パラメータ、実行中のパラメータ変更、マーカー | launch の引数で切り替えて比べるため |
 | 既知の問題は移植の後で直す | 移植時は `wp_id_offset` の累積なども Python 版と同じ挙動にし、その後の commit で一部を直した（Python 版は直していない） | 移植の差分と挙動の変更を混ぜないため |
 | 結果に影響しない処理は移植しない | 結果が使われない `drive()`、上書きされる速度プロファイルの QP、呼ばれない関数、書き込むだけの値。最寄り waypoint を走行距離 s に直して s から引き直す処理（`update_states()` → `get_current_waypoint()`）も、同じ waypoint に戻るので持たない | どの設定でも結果が変わらないことを確認済み（s の引き直しは、2 つのコースの trajectory から作った参照パスの全 waypoint で確認） |
-| 参加者が読める C++ で書く | サンプルコードなので、テンプレート、`auto` 引数のラムダ、型で振り分けるオーバーロード、構造化束縛、`constexpr` 関数を使わない。同じ名前を数か所に書くことになっても、1 行ずつ並べて書き、書き漏れはテストで検出する（例：チューニング用のパラメータは、`tuning.cpp` に `declare_parameter` の列、名前ごとの `if`、値の検査の 3 つを並べて書いてある）。コードのコメントは、Python 版を読んでいなくても分かるように処理の内容を書く（Python 版との対応はこの文書に書く） | 重複を減らすより、読んで追えることを優先する |
+| 参加者が読める C++ で書く | サンプルコードなので、テンプレート、`auto` 引数のラムダ、構造化束縛、`constexpr` 関数を使わない。同じ名前を数か所に書くことになっても、1 行ずつ並べて書き、書き漏れはテストで検出する（例：チューニング用のパラメータは、`tuning.cpp` に `declare_parameter` の列、名前ごとの `if`、値の検査の 3 つを並べて書いてある）。コードのコメントは、Python 版を読んでいなくても分かるように処理の内容を書く（Python 版との対応はこの文書に書く） | 重複を減らすより、読んで追えることを優先する |
 | ソルバは Python 版と同じ設定 | OSQP の C API を直接使い、既定の設定で毎周期作り直す | `osqp_interface` は既定の `eps_abs` と `polish` が Python 版と違う |
 
 ### 全体構成
@@ -173,7 +173,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
   ├─ Mpc                        MPC の本体：求解・解き直し・前回の解の利用
   │   ├─ mpc_qp                    QP の組み立て（引数だけで決まる関数 build_qp）
   │   ├─ path_constraints          経路制約（障害物ありと、障害物なし）
-  │   ├─ spatial_bicycle_model     t2s / s2t / linearize
+  │   ├─ spatial_bicycle_model     to_spatial_state / spatial_state_to_pose / linearize
   │   └─ osqp_solver               OSQP C API のラッパー
   ├─ ReferencePath              waypoint・走行可能幅・車両の最寄り waypoint
   ├─ OccupancyGridMap           2 値化・穴埋め・障害物の描き込み
@@ -196,7 +196,7 @@ C++ 版はすべてのキーを必須として読む（Python 版は `v2x_obstac
 | `config_loader` | ノード | config.yaml を読んで `MpcControllerConfig` にする。PGM と地図の yaml を読む | `_load_config()`、`Map.__init__()` の読み込み |
 | `ExecutionStats` | ノード | 制御周期と処理時間を 1000 周期ごとにログに出す | `ExecutionStats` |
 | `MpcController` | コア | 1 周期の処理（参照パスの作り直し、障害物の描き直し、状態の更新、求解、指令の整形（`shape_command`：停止時の減速、加速度の計算、ローパス、NaN や無限大の指令の停止指令への置き換え））。メッセージとの変換は `message_conversion` を使う | `MPCController._control()`、`run()` の初期化 |
-| `message_conversion` | コア | ROS メッセージと MPC の型の変換（純関数）。odometry から位置と向き、trajectory から参照パス、指令とマーカーのメッセージの組み立て。コアで ROS メッセージ型を使うのは、ここと `MpcController` の入出力だけで、`Mpc` より下は使わない | `yaw_from_quaternion()`、`_create_reference_path_from_autoware_trajectory()`、指令とマーカーの publish 部分 |
+| `message_conversion` | コア | ROS メッセージと MPC の型の変換（純関数）。odometry から位置と向き、trajectory から参照パス、指令とマーカーのメッセージの組み立て。コアで ROS メッセージ型を使うのは、ここと `MpcController` の入出力、`V2xVehicleTracker::update()`（V2X のメッセージを受け取る）だけで、`Mpc` より下は使わない | `yaw_from_quaternion()`、`_create_reference_path_from_autoware_trajectory()`、指令とマーカーの publish 部分 |
 | `Mpc` | コア | MPC の本体（1 周期の求解）。`compute_control()` が次の順に呼ぶ：horizon の起点（`horizon_start`）、安全マージンを緩めながらの求解（`solve_with_relaxation`。1 回分は `solve_with_margin` で、経路制約を求めて `build_qp` で QP を作り OSQP で解く。MPC の状態は書き換えない）、解があれば解を覚えて先頭の指令を作り（`use_solution`）、なければ前回の解の続きを使う（`use_previous_solution`。OSQP の失敗を含む） | `MPC` |
 | `mpc_qp` | コア | パラメータと 1 回分の入力（horizon、開始 waypoint、初期状態、予測曲率、経路制約）から P, q, A, l, u を組み立てる（`build_qp`、引数だけで決まる）。変数と制約の行の位置を返す `QpLayout` を持つ | `MPC._init_problem()` |
 | `ReferencePath` | コア | trajectory の点列から waypoint（位置・方位・曲率）を作り（`circular` なら、最後の点から最初の点への区間も補間し、移動平均と前後の点を周回で取って、重複のない 1 周分にする）、左右の走行可能幅を地図から測り、最寄りの trajectory 点の速度を割り当てる。車両の最寄り waypoint を求める（`find_closest_waypoint`） | `ReferencePath`、`_assign_velocity_from_trajectory()`、`BicycleModel` の最寄り waypoint の計算 |
@@ -292,13 +292,13 @@ OSQP で解く（毎回作り直し・既定の設定）
 
 | 作り | C++ 版 / Python 版 | 由来（確認した事実） | 理由（推測） |
 |---|---|---|---|
-| horizon を `wp_id_offset` 個先の waypoint から始めるが、初期状態（e_y, e_ψ）は今の waypoint で測ったものをそのまま使う | `Mpc::horizon_start()` / `MPC._init_problem()` の `self.model.wp_id += self.wp_id_offset` | 元実装（Multi-Purpose-MPC）にはなく、このリポジトリの Python 版で足された。コメントは「Consider control delay」だけ | 指令が効くころには車が先に進んでいるので、参照の曲率・速度・経路の幅を少し先の waypoint から取り、先の道の形に合わせて早めに舵を切らせる。遅れのあいだの車の動きをモデルで予測して初期状態にする方法に比べた、簡単な近似と思われる。ずらす量は距離（waypoint の個数）なので、補う時間は速度で変わる（2 個は 20 km/h で約 0.27 秒分、5 km/h で約 1.1 秒分） |
-| 前回の解の曲率を 1 ステップずらして、各ステップの速度の上限（`sqrt(ay_max / |κ|)`）に使う | `Mpc::predict_kappa()`、`mpc_qp.cpp` の `velocity_limits()` / `MPC._init_problem()` の `kappa_pred`、`vmax_dyn` | 元実装からある。理由を書いたコメントはない | 横加速度の制約は速度と曲率の積になり、どちらも QP の変数なのでそのままでは QP にならない。曲率を「前回の解での予定」で固定すれば、速度だけの上限になり QP のまま解ける。1 ステップずらすのは、前回の解の 1 ステップ目が、1 ステップ進んだ今の 0 ステップ目に当たるから（前回の解を次の周期に使い回すときの一般的なやり方）。ただし実際には制御周期ごとに 1 ステップずらしており、ずらしすぎになっている（[既知の問題](#既知の問題)） |
+| horizon を `wp_id_offset` 個先の waypoint から始めるが、初期状態（e_y, e_ψ）は今の waypoint で測ったものをそのまま使う | `Mpc::horizon_start()` / `MPC._init_problem()` の `self.model.wp_id += self.wp_id_offset` | 元実装（Multi-Purpose-MPC）にはなく、このリポジトリの Python 版で足された。コメントは「Consider control delay」だけ | 指令が効くころには車が先に進んでいるので、参照の曲率・速度・経路の幅を少し先の waypoint から取り、先の道の形に合わせて早めに舵を切らせる。遅れのあいだの車の動きをモデルで予測して初期状態にする方法に比べた、簡単な近似と思われる。ずらす量は距離（waypoint の個数）なので、補う時間は速度で変わる（2 個は 20 km/h で約 0.36 秒分、5 km/h で約 1.4 秒分） |
+| 前回の解の曲率を 1 ステップずらして、各ステップの速度の上限（`sqrt(ay_max / \|κ\|)`）に使う | `Mpc::predict_kappa()`、`mpc_qp.cpp` の `velocity_limits()` / `MPC._init_problem()` の `kappa_pred`、`vmax_dyn` | 元実装からある。理由を書いたコメントはない | 横加速度の制約は速度と曲率の積になり、どちらも QP の変数なのでそのままでは QP にならない。曲率を「前回の解での予定」で固定すれば、速度だけの上限になり QP のまま解ける。1 ステップずらすのは、前回の解の 1 ステップ目が、1 ステップ進んだ今の 0 ステップ目に当たるから（前回の解を次の周期に使い回すときの一般的なやり方）。ただし実際には制御周期ごとに 1 ステップずらしており、ずらしすぎになっている（[既知の問題](#既知の問題)） |
 | 予測位置のマーカーを、ステップ 0 と 1 を除いたステップ 2 〜 N − 1 から作る | `mpc.cpp` の `predicted_positions()` / `MPC.update_prediction()` の `for n in range(2, N)` | 元実装からある。関数の説明は「主に表示のため」だけで、2 から始める理由は書かれていない | 不明（推測できる材料がない）。表示用の処理なので、制御の結果には影響しない |
 
 ## QP の定式化
 
-C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()` で、曲率の変化の上限を除いて同じ（C++ 版は、周回しない経路の終端で horizon を縮める）。変数と制約の行（A, l, u）の並びは `mpc_qp.hpp` のコメントにまとめてあり、その位置は `QpLayout`（`layout.state(n, i)`、`layout.bound_row(...)`、`layout.rate_row(n)` など）で求める。`build_qp()` もテストも、位置を手で計算せず `QpLayout` を使う。予測ホライズン N は waypoint 数（距離ベース）。waypoint は、trajectory の隣り合う点の間を「区間の長さ ÷ `reference_path.resolution`（1.0 m）」個（切り捨て、最低 1 個）に等分して作る。2 つのコースの trajectory は点の間隔が約 1 m（0.90〜1.09 m）なので、waypoint は trajectory の点と同じ数になる。平滑化の後の間隔は、デフォルトのコースで平均 0.99 m（0.92〜1.03 m）、kashiwanoha で平均 1.00 m（0.91〜1.00 m）。N=20 では約 20 m 先まで予測する。
+C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()` で、曲率の変化の上限と e_y の目標値（下の「コスト」）を除いて同じ。変数と制約の行（A, l, u）の並びは `mpc_qp.hpp` のコメントにまとめてあり、その位置は `QpLayout`（`layout.state(n, i)`、`layout.bound_row(...)`、`layout.rate_row(n)` など）で求める。`build_qp()` もテストも、位置を手で計算せず `QpLayout` を使う。予測ホライズン N は waypoint 数（距離ベース）。waypoint は、trajectory の隣り合う点の間を「区間の長さ ÷ `reference_path.resolution`（1.0 m）」個（切り捨て、最低 1 個）に等分して作る。2 つのコースの trajectory は点の間隔が約 1 m（0.90〜1.09 m）なので、waypoint は trajectory の点と同じ数になる（デフォルトのコースは、最初の点と同じ最後の 1 点を捨てるので、350 点から 349 個）。平滑化の後の間隔は、デフォルトのコースで平均 0.99 m（0.92〜1.03 m）、kashiwanoha で平均 1.00 m（0.91〜1.00 m）。N=20 では約 20 m 先まで予測する。
 
 ### 変数
 
@@ -307,7 +307,7 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 
 ### 等式制約（動力学）
 
-- x_0 = 現在の空間状態（t2s で計算）
+- x_0 = 現在の空間状態（`to_spatial_state()` で計算）
 - x_{n+1} = A_n x_n + B_n u_n + f_n − B_n u_ref,n（参照点 (v_ref, κ_ref, Δs) まわりに線形化）
 
 ### 不等式制約
@@ -319,7 +319,7 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 
 ### コスト
 
-- 状態：Σ (x_n − x_ref,n)ᵀ Q (x_n − x_ref,n) + 終端 QN。e_y の目標値は、C++ 版の既定（`follow_center_of_drivable_area: false`）では**参照線（0）**。この場合も e_y は経路制約の中に制限されるので、trajectory が道路の端から安全マージンより近い所では trajectory まで寄れない。障害物回避ありで、障害物が trajectory をふさぐ所も同じで、空いている幅の中央ではなく、障害物から安全マージンだけ離れた境界に沿って走る。余裕を持たせたいときは `true` にする。`true` にすると**走行可能幅の中央 (lb_n + ub_n) / 2** が目標になる（元実装と Python 版の作り。trajectory を横に動かしても走る位置はほとんど変わらない）。既定（false）での走行は、AWSIM の 2 つのコースで確かめた。trajectory が走行可能領域の外にかかる所では、安全マージンを緩めて解き直す周期や、収束しないまま返った解を使う周期が出て、走行がぎこちなくなる。デフォルトのコースの以前の raceline（121 点）にはそういう所があったので、2026 年大会の実装（commit c7e6ba9）で MPC が使っていた経路（`env/final_ver3/traj_mincurv.csv` と同じ 350 点。速度は以前の raceline と同じ 8.33 m/s の一定値）に置き換えてあり、今の raceline ではスムーズに走る。この raceline は `simple_pure_pursuit` も使う。障害物回避ありも、2 つのコースで走ることを確かめた（kashiwanoha は「既知の問題」を参照）。簡単な車両モデルの閉ループでは、2 つのコースで解けない周期はなく、trajectory からの横ずれは最大 0.57〜0.72 m だった（デフォルトのコースは以前の raceline での値）。
+- 状態：Σ (x_n − x_ref,n)ᵀ Q (x_n − x_ref,n) + 終端 QN。e_y の目標値は、C++ 版の既定（`follow_center_of_drivable_area: false`）では**参照線（0）**。この場合も e_y は経路制約の中に制限されるので、trajectory が道路の端から安全マージンより近い所では trajectory まで寄れない。障害物回避ありで、障害物が trajectory をふさぐ所も同じで、空いている幅の中央ではなく、障害物から安全マージンだけ離れた境界に沿って走る。余裕を持たせたいときは `true` にする。`true` にすると**走行可能幅の中央 (lb_n + ub_n) / 2** が目標になる（元実装と Python 版の作り。trajectory を横に動かしても走る位置はほとんど変わらない）。既定（false）での走行は、AWSIM の 2 つのコースで、障害物回避のオン・オフどちらでも確かめた（kashiwanoha は「既知の問題」を参照）。trajectory が走行可能領域の外にかかる所では、安全マージンを緩めて解き直す周期や、収束しないまま返った解を使う周期が出て、走行がぎこちなくなる（trajectory は走行可能領域の中に作る）。2 つのコースの地図と trajectory を使った閉ループ（「既知の問題」の冒頭を参照）では、解けない周期はなく、trajectory からの横ずれは最大 0.69 m（デフォルトのコース）と 0.65 m（kashiwanoha）。
 - 入力：Σ (u_n − u_ref,n)ᵀ R (u_n − u_ref,n)。u_ref = [v_ref, κ_ref]（waypoint の参照速度と曲率）。
 
 ### 求解後の処理
@@ -337,9 +337,11 @@ C++ 版は、Python 版がオブジェクトの中で書き換えている状態
 | 状態 | 持つ場所（C++） | 書き換えるところ | 備考 |
 |---|---|---|---|
 | 周期数、前回の時刻、前回の加速度と指令 | `MpcController` | `run()`（周期数と時刻）、`shape_command()`（加速度と指令） | 参照パスの作り直し、マーカーの間隔、停止時の減速、ローパスに使う |
-| 車両の状態（pose、最寄り waypoint の番号） | `VehicleState`（`mpc.hpp`。`MpcController` が持つ） | `set_vehicle_pose` | horizon の起点（現在の waypoint + wp_id_offset）と経路基準の状態（e_y, e_ψ）は、`solve()` の中で毎回計算し、持たない |
-| 前回の解（入力列。QP と同じ速度と曲率のまま持ち、舵角には指令にするときだけ換算する）、前回の舵角、失敗回数、予測軌跡 | `Mpc` | `solve`、`use_solution` | 解けなくても予測軌跡は前回のものが残り、publish される |
-| 障害物を描いた地図 | `OccupancyGridMap` | `add_obstacles`、`reset` | 地図の端の扱いは [Python 版との違い](#python-版との違い) を参照 |
+| 参照パスと、その frame_id | `MpcController` | 作るとき、`rebuild_reference_path()` | 100 周期ごとに、最新の trajectory から作り直す。作り直せなかったときは、前のものを使い続ける |
+| config と MPC のパラメータ | `MpcController`、`Mpc` | `update_tuning()` | チューニング用のパラメータが変わると、config ごと置き換えて MPC のパラメータを計算し直す |
+| 車両の状態（pose、最寄り waypoint の番号） | `VehicleState`（`mpc.hpp`。`MpcController` が持つ） | `set_vehicle_pose` | horizon の起点（現在の waypoint + wp_id_offset）と経路基準の状態（e_y, e_ψ）は、`compute_control()`（`horizon_start()`）の中で毎回計算し、持たない |
+| 前回の解（入力列。QP と同じ速度と曲率のまま持ち、舵角には指令にするときだけ換算する）、前回の舵角、失敗回数、最後に解けた周期の horizon の起点、予測軌跡 | `Mpc` | `compute_control`、`use_solution` | 解けなくても予測軌跡は前回のものが残り、publish される |
+| 障害物を描いた地図 | `OccupancyGridMap` | `add_obstacles`、`reset` | 地図の端の扱いは [既知の問題](#既知の問題) を参照 |
 | V2X の直近サンプルと速度、予測した障害物 | `V2xVehicleTracker`、`MpcController` | `update_v2x` | 次の周期の最初に地図へ描かれる |
 
 ## 受信とパラメータの変更（C++ 版）
@@ -351,7 +353,7 @@ C++ 版は、Python 版がオブジェクトの中で書き換えている状態
 | `/v2x/vehicle_positions` | `use_obstacle_avoidance` のときだけ購読し、届くたびに渡す。コアを作る前は直近 2 件を保持 | `update_v2x()`：tracker を更新し、予測位置を障害物にして更新フラグを立てる |
 | `/control/mpc/stop_request` | 制御を無効にする | `run(…, control_enabled = false)` で減速 |
 | `control/control_mode_request_topic` | true で制御を有効に戻す | 同上（true） |
-| `ros2 param set`（`v_max`、`Q0`〜`QN2`、`ay_max` など） | config のコピーに、要求にあるチューニング用のパラメータの値を書く（`apply_tuning_parameter()`：名前ごとの `if`。宣言した型と違う値は、ROS 2 がコールバックの前に拒否する）。そのコピーに範囲外の値があれば、その要求のパラメータをすべて拒否する（`find_invalid_tuning()`。起動時も同じ関数で検査し、範囲外なら例外で止める）。問題なければコピーをノードの config にし、コアがあればコアにも渡す。コアを作る前の変更は、作るときに使われる | `update_tuning(config)`：コアの config を置き換え、MPC のパラメータを config から計算し直す（作るときと同じ `create_mpc_params()`）。反映される値は Python 版のパラメータコールバックと同じ。ただし `v_max` は m/s に換算して速度の上限だけに使い、参照速度は上書きしない |
+| `ros2 param set`（`v_max`、`Q0`〜`QN2`、`ay_max` など） | config のコピーに、要求にあるチューニング用のパラメータの値を書く（`apply_tuning_parameter()`：名前ごとの `if`。宣言した型と違う値は、ROS 2 がコールバックの前に拒否する）。そのコピーに範囲外の値があれば、その要求のパラメータをすべて拒否する（`find_invalid_tuning()`。起動時も同じ関数で検査し、範囲外なら例外で止める）。問題なければコピーをノードの config にし、コアがあればコアにも渡す。コアを作る前の変更は、作るときに使われる | `update_tuning(config)`：コアの config を置き換え、MPC のパラメータを config から計算し直す（作るときと同じ `create_mpc_params()`）。反映される値は Python 版のパラメータコールバックと同じ。ただし `v_max` は m/s に換算して速度の上限だけに使い、参照速度は上書きしない。`steering_tire_angle_gain_var` は、MPC の舵角速度の上限にも反映する |
 
 受信は Python 版と同じ通常のコールバックで、single-threaded executor なのでロックは使わない。
 
@@ -430,7 +432,7 @@ ROS 2 ノード。入出力、参照パスの再構築、障害物の更新、MP
 
 ## Python 版との違い
 
-C++ 版と Python 版で違うところ。これ以外（トピック名と QoS、ROS パラメータの名前・型・初期値、`v_max` と `steering_tire_angle_gain_var` 以外の実行中のパラメータ変更の反映、`save_config` の保存先、マーカーと評価環境用のダミートピック名）は同じ。上の表は移植時の作りの違い、下の表は移植の後に C++ 版だけで直した既知の問題。
+C++ 版と Python 版で作りが違うところ（移植したときの違いと、その後 C++ 版だけに足した機能）。Python 版の不具合を C++ 版だけで直したものは、ここではなく [既知の問題](#既知の問題) の「C++ 版で直したもの（Python 版には残る）」にまとめてある。この 2 つ以外（トピック名と QoS、ROS パラメータの名前・型・初期値、`v_max` と `steering_tire_angle_gain_var` 以外の実行中のパラメータ変更の反映、`save_config` の保存先、マーカーと評価環境用のダミートピック名）は同じ。
 
 | 項目 | C++ 版 | Python 版 |
 |---|---|---|
@@ -440,30 +442,10 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 | 終了時（Ctrl-C） | 減速ループはない。停止は `/control/mpc/stop_request` で行う | 最大 5 秒間減速してから速度 0 を publish |
 | ログ | コアが返したメッセージをノードが `RCLCPP_*` で出す（メッセージの種類ごとに 5 秒に 1 回に間引く、英語） | `print()` と `get_logger()`（日本語の WARN もある） |
 | コアを作る前の V2X | 直近 2 件を保持し、作った直後に渡す | 受信のたびに tracker を更新 |
-| 障害物が地図の端にかかるとき | 地図内の部分だけ描く | `IndexError` で止まる |
 | config の `v2x_obstacle_avoidance` 節 | 常に必須 | 障害物回避が有効なときだけ読む |
 | 古い入力 | odometry と trajectory の stamp が 10 秒より古ければ WARN を出す（制御は続ける） | 確かめない |
-| NaN や無限大の指令 | 停止指令（速度 0、加速度 `a_min`、舵角は前回のまま）に置き換え、WARN を出す | 検査しない |
 | OSQP が収束しないまま返した解 | 使い、WARN を出す | OSQP のステータスを見ない（何も出さない） |
 | 横位置の目標 | 参照経路（既定）。config の `follow_center_of_drivable_area: true` で、走行可能領域の中央も選べる | 常に走行可能領域の中央 |
-
-| 項目 | C++ 版 | Python 版 |
-|---|---|---|
-| `wp_id_offset` | 1 周期に 1 回だけ足す | 解き直しのたびに足す（最大 6 回分） |
-| 解き直しの条件 | 解がない（infeasible）とき | 解がないときと、解けても曲率に 0 があるとき |
-| 実行中の `v_max` の変更 | m/s に換算して速度の上限だけに使う | 停止後の減速の上限に km/h のまま入り、全 waypoint の参照速度を `v_max` で上書きする（次の参照パスの作り直しまで） |
-| 実行中の `steering_tire_angle_gain_var` の変更 | 出力の舵角に掛ける値と、MPC の舵角速度の上限（`steer_rate_max` / gain）の両方を変える | 出力の舵角に掛ける値だけを変え、MPC の舵角速度の上限は作ったときの gain のまま |
-| 周回しない経路の終端 | horizon を縮めて解き、終端より先の経路制約は最後の waypoint の幅を使う | 経路制約表の行と horizon の長さが合わず `ValueError` で止まる |
-| 周回経路（`circular: true`）の waypoint | 重複のない 1 周分。最後の点から最初の点への区間も補間し（trajectory の最後の点が最初の点と同じなら、その 1 点は捨てる）、移動平均と曲率の前後の点を周回で取る。先頭の waypoint にも曲率が入る。`/mpc/ref_path` のマーカーは、最後の waypoint から最初の waypoint への線も描いて閉じる | 先頭の `3 × smoothing_distance` 点を末尾に足してから補間・平滑化するので、末尾の waypoint が先頭の waypoint と重なる。先頭の waypoint の曲率は 0 |
-| QP の曲率の変化の上限 | 舵角速度の上限 × ステップの所要時間（Δs / v_ref） | 舵角速度の上限 × 制御周期 Ts（1/40 s）。ステップは時間ではなく waypoint 1 個分（約 1.0 m）なので、20 km/h では所要時間 0.178 s の 7.1 分の 1 しか曲率を変えられない |
-| 障害物ありの経路制約 | その周期の地図だけから決める | 前の周期の値が上限になり、狭まる一方 |
-| 障害物なしの経路制約 | 表を持たず、解くたびに waypoint の幅と（緩めた）安全マージンから求める。緩めても道路の端を超えない | 事前計算した表の行がその場で書き換わり、緩めた分が積み重なる。表の行は waypoint 数 − 1 で折り返すので、周回のつなぎ目の後は動力学の waypoint と 1 個ずれる |
-| マーカーの frame_id | trajectory の frame_id（今は `"map"`） | `"map"` 固定 |
-| `control_rate` が 4 Hz 未満の予測マーカー | 毎周期作る | `ZeroDivisionError` で止まる（`control_rate // 4` が 0） |
-| コアを作る前のパラメータ変更 | config に反映し、コアを作るときに使う | 捨てる（WARN を出し、`successful` は true） |
-| 起動時に与えたチューニングパラメータ（launch の `<param>`、`--ros-args -p`） | config に書き戻して使う。範囲外なら例外で起動を止める | `declare_parameter` の戻り値を使わないので、パラメータには表示されるが MPC は config の値のまま（コードを読んで確認。実行しては未確認） |
-| 実行中のパラメータの範囲外の値、NaN、無限大 | 拒否する（`successful = false` と理由を返す） | 検査せずに反映する |
-| OSQP の setup や solve の失敗 | 解けないときと同じく、解き直してから前回の解を使う | OSQP が投げた例外は、`TypeError` 以外は捕まえない（`except TypeError or ValueError` は `TypeError` だけを捕まえる） |
 
 ## Autoware のガイドラインと違う点（C++ 版）
 
@@ -479,12 +461,12 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 
 ## テスト
 
-テストはすべて C++ 版のもの（gtest）。実行方法はパッケージの README を参照。
+`colcon test` で実行されるテストは、すべて C++ 版のもの（gtest）。Python 版の `test/test_v2x_vehicle_tracker.py`（pytest）は CMake に登録していない。実行方法はパッケージの README を参照。
 
 | テスト | 内容 |
 |---|---|
 | `test_<クラス名>`（`test_geometry`、`test_mpc` など） | コアの各クラスと、ノード層の `config_loader`・`execution_stats`・`tuning` の単体テスト |
-| `test_closed_loop` | `Mpc` の指令でキネマティックなバイシクルモデルを動かし、その位置を次の周期の入力にする閉ループ。直線の横にいる車両が経路に近づくことと、円の経路を 2 周以上まわり続けることを確かめる。今の重みでは、方位の重みが横ずれの 30 倍あるので経路への戻りは遅く（0.5 m のずれが約 6 m で 0.33 m）、円（半径 5 m）では内側に約 0.5 m 入ったまま周回する（この入り込みは向きの重み `Q[1]` で変わり（1/10 で約 0.24 m、10 倍で約 1.07 m）、時間の重み `Q[2]` を変えてもほとんど変わらない。なぜ内側に入るのかは分かっていない） |
+| `test_closed_loop` | `Mpc` の指令でキネマティックなバイシクルモデルを動かし、その位置を次の周期の入力にする閉ループ。直線の横にいる車両が経路に近づくことと、円の経路を 2 周以上まわり続けることを確かめる。今の重みでは、方位の重みが横ずれの 30 倍あるので経路への戻りは遅く（0.5 m のずれが約 6 m で 0.33 m）、円（半径 5 m）では内側に約 0.3 m 入ったまま周回する（この入り込みは向きの重み `Q[1]` で変わり（1/10 で約 0.08 m、10 倍で約 1.0〜1.2 m）、時間の重み `Q[2]` を変えてもほとんど変わらない。なぜ内側に入るのかは分かっていない） |
 | `test_mpc_controller_node` | ノードの結合テスト。odometry と trajectory（`simple_trajectory_generator` の CSV）を publish し、`/control/command/control_cmd` が出ることを、2 つのコース（config・地図・trajectory）で確かめる。チューニング用のパラメータが config の値で宣言されること（全パラメータを互いに違う値にした config でも確かめる）、範囲外の値と型の違う値が拒否されて値が変わらないこと、実行中の `v_max` の変更が指令に効くこと、コントローラを作る前の `v_max` の変更が作るときに使われること、範囲外の値を 1 つでも含む要求は全体が拒否されて何も変わらないこと、起動時に与えた `v_max` が指令に効くことと範囲外なら例外になること、起動時に与えた値が全パラメータで config に書き戻されること、停止要求で速度指令が 0 まで下がり制御モード要求で再開すること、障害物回避を有効にしてコントローラを作る前に V2X が届いても起動すること（起動するかどうかだけ）も確かめる。あわせて `is_stale()` の単体テスト。`apply_tuning_parameter()`（各パラメータが自分の項目に書かれること）と `find_invalid_tuning()`（範囲外・NaN・無限大の検出）の単体テストは `test_tuning` |
 
 ### Python 版との等価性（移植時）
@@ -497,27 +479,27 @@ C++ 版と Python 版で違うところ。これ以外（トピック名と QoS�
 
 コードを読んで確認したもの。走行への影響度は、AWSIM で確かめたものを除き未評価。
 
-下の表にあるデフォルトのコースの測定値（簡単な車両モデルの閉ループの結果、AWSIM での観察、重なる waypoint の数など）は、raceline を今のものに置き換える前に測った。置き換える前の raceline は 121 点（約 3 m 間隔）で、`resolution` は 0.6 m、waypoint は 509 個（間隔は平均 0.69 m、20 km/h で 1 ステップ 0.124 s）だった。今の raceline（350 点、waypoint は 349 個）では測り直していない。kashiwanoha の raceline は変えていない。
+下の表で「閉ループ」と書いた数値は、2 つのコースの地図・trajectory・config の値を使い、`Mpc` に簡単な車両モデル（キネマティックなバイシクルモデル）をつないで、40 Hz で 12000 周期（300 秒。デフォルトのコースで 4.7 周、kashiwanoha で 1.1 周）走らせた実験の値。テストには入れていない。
 
 ### C++ 版と Python 版の両方に残るもの
 
 | 問題 | 該当箇所（C++ / Python） | 内容 |
 |---|---|---|
 | 解けなくなると止まったまま回復しない | `Mpc::use_previous_solution()` / `MPC.get_control()` | 解き直しても解けないときは前回の解の続きを使い、それを使い切ると速度・舵角 0 を出す。走行可能な範囲の外に出て止まると、そのまま解けず回復しない |
-| kashiwanoha で初期位置・向きが AWSIM とずれていると走り出せない | `Mpc::compute_path_bounds()` / `ReferencePath.update_path_constraints()` | 経路制約は、安全マージンを 0 まで緩めても、道路の端（障害物回避では地図から測った端、障害物なしでは waypoint の幅）より外に広がらない。道路の端に寄ると解けなくなり、上の「止まったまま回復しない」になる（下に詳細）。Python 版の障害物なしは、表の行がその場で広がるため戻れる |
-| 先頭の舵角変化が QP の外で制限される | `Mpc::use_solution()` / `MPC.get_control()` の `np.clip(delta, ...)` | QP は u_0 と前回指令の差を制約しない。解いた後に舵角速度の上限 × Ts の範囲にクリップするため、予測軌跡と実際の指令が一致しない。C++ 版で QP の曲率の変化の上限をステップの所要時間に直した後は、クリップされる周期が増えた（簡単な車両モデルの閉ループ 6000 周期で、デフォルトのコースは 3568 → 4556 周期、kashiwanoha は 692 → 1090 周期） |
+| kashiwanoha で初期位置・向きが AWSIM とずれていると走り出せない | `Mpc::compute_path_bounds()` / `ReferencePath.update_path_constraints()` | 経路制約は、安全マージンを 0 まで緩めても、道路の端（障害物回避では地図から測った端、障害物なしでは waypoint の幅）より外に広がらない。道路の端に寄ると解けなくなり、上の「止まったまま回復しない」になる（下に詳細）。Python 版の障害物なしは、表の行がその場で広がるため戻れる。ただし、これは意図した挙動ではなく、不具合（下の「経路制約表がその場で書き換わる」）に頼ってたまたま戻れているだけ |
+| 先頭の舵角変化が QP の外で制限される | `Mpc::use_solution()` / `MPC.get_control()` の `np.clip(delta, ...)` | QP は u_0 と前回指令の差を制約しない。解いた後に舵角速度の上限 × Ts の範囲にクリップするため、予測軌跡と実際の指令が一致しない。閉ループでは、デフォルトのコースで周期の 64%、kashiwanoha で 12% がクリップされた |
 | 解けなかった周期の後、先頭の舵角のクリップの基準が古い | `Mpc::use_previous_solution()` / `MPC.get_control()` の `except` 節 | 前回の解の続きを使った周期は、前回の舵角（`previous_steering_` / `previous_steering`）を更新しない。次に解けた周期の先頭の舵角のクリップ（舵角速度の上限 × Ts）は、直前に出した舵角ではなく、最後に解けた周期の舵角を基準にする。走行への影響は未確認 |
 | 前回の解を制御周期ごとに 1 ステップ進める | `Mpc::predict_kappa()`、`use_previous_solution()` / `MPC.get_control()` | 解の 1 ステップは waypoint 1 個分（20 km/h で約 0.178 s）だが、速度の上限に使う曲率の予測と、解けないときに使う前回の解は、制御周期（1/40 s）ごとに 1 ステップ進める |
 | 舵角速度の制限を曲率の差にそのまま適用 | `build_qp()`（`set_steering_rate_bounds`） / `MPC._init_problem()` の `steering_rate_matrix` | QP の変数は曲率 κ なのに、上下限は舵角速度 × 時間（C++ 版はステップの所要時間、Python 版は Ts）。正しくは Δδ / (L cos²δ) で、舵角がほぼ 0 のときは約 9% 緩く、最大舵角（32°）では約 22% 厳しい |
-| `R[1] = 0` だと直線で舵が振れる | `config.yaml`、`config_kashiwanoha.yaml` の `mpc.R` | `R[1]` が 0 だと曲率にコストがなく、舵の振れを抑えるものがない。AWSIM のデフォルトのコースで、QP の曲率の変化の上限をステップの所要時間に直した後、直線（特に 2 周目のスタート地点付近）をまっすぐ走れずに蛇行するようになった。直す前は、厳しすぎる上限（1 ステップあたりの曲率の変化が約 1/5）が舵の振れを抑えていて、`R[1] = 0` でもこの蛇行は出なかった（直す前の commit に戻すと消えることを AWSIM で確認。スタート直後の蛇行は直す前にもある）。上限を緩めたので、舵の振れは制約ではなくコストで抑えることにし、`R1` を 1e8 にすると収まったので（AWSIM、2026-12-04）、2 つの config の `R` を `[100000.0, 100000000.0]` にした。曲率の変化の上限の修正と `R[1]` はセットで、上限だけを直して `R[1]` を 0 のままにすると蛇行する。簡単な車両モデルの閉ループでは、舵にむだ時間を仮定すると `R[1] = 0` で同じような振れが出た（QP の曲率の変化の上限を直す前は 0.2 s でスタート直線の蛇行が続き、周期は約 1 秒。直した後は 0.1 s で最終コーナー出口の舵の振れが大きくなり、0.2 s でコースを外れる）。`R[1]` を 1e8 にするとスタート直線の振れは消え、むだ時間 0.15 s までは最大の横ずれが 1.40〜1.68 m（デフォルトのコース）、0.51〜0.56 m（kashiwanoha）で、解けない周期はない。0.2 s ではデフォルトのコースで 2.97 m になる。AWSIM の実際の舵の遅れは未確認。**Python 版は同じ config を使うが、QP の曲率の変化の上限が厳しいまま**なので、`R[1]` = 1e8 との組み合わせは舵が足りなくなる可能性がある（C++ 版の修正前の上限に 1e8 を組み合わせた閉ループでは、最大の横ずれがデフォルトのコースで 2.71 m、kashiwanoha で 1.44〜1.48 m になり、kashiwanoha では解けない周期が出た。Python 版そのものでは未確認） |
-| 収束していない解を使う | `solve_qp()` の `has_solution()` / `MPC.get_control()` | OSQP が反復回数の上限（既定の 4000 回）までに収束しないと、ステータスは `solved inaccurate` などになるが、infeasible でなければその解を使う。2 つのコースの地図と trajectory を使った簡単な車両モデルの閉ループ（AWSIM ではない）では、デフォルトのコースで周期の約 56%、kashiwanoha で約 30% が該当した。重みを全体に 1e-6 倍する（最適解は同じ）と走行の軌跡が変わったので、今のチューニングは収束していない解に依存している可能性がある。QP の曲率の変化の上限をステップの所要時間に直した後は、デフォルトのコースで約 4%（6000 周期中 232）、kashiwanoha で 0 に減った。`R[1]` を 1e8 にした後は、デフォルトのコース・kashiwanoha とも 7200 周期で 0 になった（むだ時間なし）。C++ 版は WARN を出すだけで、挙動は変えていない。Python 版は OSQP のステータスを見ておらず、このとき osqp パッケージが同じ解を返すかは未確認 |
-| 速度指令が `v_max` をわずかに超えることがある | `Mpc::use_solution()` / `MPC.get_control()` | QP の解の先頭の速度をそのまま指令にする。OSQP は上下限を許容誤差（既定で 1e-3 + 1e-3 × 解の最大値）の範囲でしか守らないので、指令が上限を少し超えることがある（`v_max` = 1 m/s で 1.009 m/s、5 km/h = 1.389 m/s で 1.413 m/s。ステータスは `solved`）。解いた後に `v_max` で切る処理はない。Python 版では未確認 |
+| `R[1] = 0` だと直線で舵が振れる | `config.yaml`、`config_kashiwanoha.yaml` の `mpc.R` | `R[1]` が 0 だと曲率にコストがなく、舵の振れを抑えるものがない。AWSIM のデフォルトのコースで `R1` を 0 にすると、直線でわずかに蛇行する。1e8 にすると収まるので、2 つの config の `R` を `[100000.0, 100000000.0]` にしている。閉ループでは、舵にむだ時間を仮定すると差が出る。デフォルトのコースの最大の横ずれは、むだ時間なしで 0.69 m（`R[1]` = 1e8）と 0.56 m（0）、0.1 s で 0.53 m と 0.61 m、0.15 s で 0.60 m と 0.83 m。0.2 s では、1e8 は 0.81 m で走り続けるが、0 はコースを外れて解けなくなる。kashiwanoha（5 km/h）では、0.2 s まで差が出ない（どちらも 0.54〜0.65 m で、解けない周期はない）。AWSIM の実際の舵の遅れは未確認。**Python 版は同じ config を使うが、QP の曲率の変化の上限が厳しいまま**（下の「QP の曲率の変化の上限が厳しすぎる」）なので、`R[1]` = 1e8 では舵が足りなくなる。C++ 版の上限を Python 版と同じ式に戻して 1e8 と組み合わせた閉ループでは、デフォルトのコースは半周でコースを外れて解けなくなり、kashiwanoha は最大の横ずれが 1.6 m で、解けない周期が出た（同じ式で `R[1]` = 0 なら、1.09 m と 0.68 m で、解けない周期はない）。Python 版そのものでは未確認 |
+| 収束していない解を使う | `solve_qp()` の `has_solution()` / `MPC.get_control()` | OSQP が反復回数の上限（既定の 4000 回）までに収束しないと、ステータスは `solved inaccurate` などになるが、infeasible でなければその解を使う。閉ループでは、デフォルトのコースで 12000 周期のうち 3 周期が該当し、kashiwanoha では 0 だった（`R[1]` を 0 にすると、約 1% と約 4% に増える）。C++ 版は WARN を出すだけで、挙動は変えていない。Python 版は OSQP のステータスを見ておらず、このとき osqp パッケージが同じ解を返すかは未確認 |
+| 速度指令が `v_max` をわずかに超えることがある | `Mpc::use_solution()` / `MPC.get_control()` | QP の解の先頭の速度をそのまま指令にする。OSQP は上下限を許容誤差（既定で 1e-3 + 1e-3 × 解の最大値）の範囲でしか守らないので、指令が上限を少し超えることがある（デフォルトのコースで `v_max` = 1 m/s のとき 1.006 m/s。ステータスは `solved`）。解いた後に `v_max` で切る処理はない。Python 版では未確認 |
 | V2X の予測時間が短い | `create_v2x_prediction_times()` / `MPCController._initialize()` の `_v2x_t_samples` | 予測は 0 〜 N / `control_rate`（0.5 秒）だが、MPC のホライズンは距離ベース（約 20 m）で、20 km/h では約 3.6 秒先まで見ている |
 | QP を毎周期作り直す | `solve_qp()` / `MPC._init_problem()` | OSQP を毎周期 setup するため、warm start が効かない |
 | 同じ問題でも解が実行ごとにわずかに変わる | `solve_qp()` / `MPC._init_problem()` の `setup(..., verbose=False)` | OSQP を既定の設定で使っており、`adaptive_rho_interval` が 0 なので、ρ を更新する反復の間隔を、反復にかかった時間がセットアップ時間の 0.4 倍を超えたかどうかで決める（PROFILING ありでビルドした OSQP。C++ 版が使う humble の OSQP は PROFILING あり。Python 版の osqp パッケージは未確認）。そのため同じ QP でも計算機の負荷によって解が変わり、テストで解の値を完全一致で比べられない（例：速度指令が 1e-7 程度ずれた）。`adaptive_rho_interval` を固定すれば決まるが、Python 版と設定が変わる |
 | 最寄り waypoint の全探索 | `find_closest_waypoint()` / `BicycleModel.get_closest_waypoint()` | 毎周期、全 waypoint との距離を計算している |
 
-kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha の地図・config・trajectory を使った一時的なテスト（簡単な車両モデルの閉ループ）で原因を確かめた。初期位置の向きは `imu_gnss_poser` がレースラインの向き（スタート地点で −110.8°）から決めるが、AWSIM の車の向きはこれと違っていた（止まった時点の向きから約 −155° と推定）。EKF が実際の向きに収束するまでの間に車が道路の右端へ寄り、マージンを 0 まで緩めても解けなくなって止まった。kashiwanoha の道幅は約 3.0〜3.1 m で、安全マージン 1.63 m では 378 個の waypoint のうち 272 個（周回経路の重複をなくした後は 377 個のうち 271 個）で上下が逆になるため、普段から毎周期マージンを緩めて解いており（4/5 で残る幅は約 0.44 m）、余裕がない。障害物なしのモードも、経路制約表の行のコピーを緩めるように直した時点では同じように止まった（直す前は、表の行がその場で広がり続けるため経路に戻れていた）。RViz の 2D Pose Estimate で AWSIM と同じ位置・向きに合わせると、障害物回避のオン・オフどちらでも走った。その後、障害物なしの経路制約を解くたびに waypoint の幅から求めるように変えた（緩めた経路制約が道路の端を超えなくなり、上下が逆になる waypoint では行のコピーを緩めたときより狭くなる）。この変更後は、端に寄ると障害物なしでも解けなくなって止まるので、走り出す前に RViz の 2D Pose Estimate で AWSIM と同じ位置・向きに合わせる必要がある（合わせ方が粗いと、同じように止まる）。合わせた状態では、AWSIM の kashiwanoha を障害物回避のオン・オフどちらでも走れることを確認した。ただし、障害物回避をオンにしても、kashiwanoha に実際に障害物を置いたときの回避はできない。Python 版の障害物回避も同じ経過で止まるかは未確認（AWSIM で走り出せないことは確認済み）。
+kashiwanoha の件は、AWSIM のログと、kashiwanoha の地図・config・trajectory を使った閉ループで原因を確かめた。初期位置の向きは `imu_gnss_poser` がレースラインの向き（スタート地点で −110.8°）から決めるが、AWSIM の車の向きはこれと違う（止まった時点の向きから約 −155° と推定）。EKF が実際の向きに収束するまでの間に車が道路の右端へ寄り、安全マージンを 0 まで緩めても解けなくなって止まる。kashiwanoha は道幅が狭く（最小 2.90 m）、安全マージン 1.63 m では 377 個の waypoint のうち 271 個で上下が逆になる（上下限とも 0 になる）ので、余裕がない。閉ループでは周期の 38% で安全マージンを緩めて解いている（道幅 3.0 m の所で、4/5 に緩めて残る幅は約 0.4 m）。走り出す前に、RViz の 2D Pose Estimate で AWSIM と同じ位置・向きに合わせる必要がある（合わせ方が粗いと、同じように止まる）。合わせた状態では、AWSIM の kashiwanoha を障害物回避のオン・オフどちらでも走れることを確認した。ただし、障害物回避をオンにしても、kashiwanoha に実際に障害物を置いたときの回避はできない。Python 版の障害物回避は、AWSIM の kashiwanoha で走り出せない（同じ原因かは未確認）。
 
 ### C++ 版で直したもの（Python 版には残る）
 
@@ -526,13 +508,19 @@ kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha
 | 解き直しで `wp_id_offset` が累積する | `MPC._init_problem()` の `self.model.wp_id += self.wp_id_offset` | 解き直しのたびに `_init_problem()` が呼ばれ、オフセットが最大 6 回分加算される | 1 周期に 1 回だけ足す |
 | 曲率 0 を失敗とみなす | `MPC.get_control()` の `np.all(use_control_signals)` | 曲率 0 も正しい解なのに、解き直しと安全マージン緩和が走る | OSQP のステータスだけで判定する |
 | `v_max` パラメータ変更時の単位不整合 | `param_cb` の `mpc_cfg.v_max = param.value` | 停止後の減速の上限に km/h のまま代入される。また全 waypoint の参照速度を `v_max` で上書きする（次の参照パス再構築で trajectory の速度に戻る） | m/s に換算し、参照速度は上書きしない |
+| `steering_tire_angle_gain_var` の変更が MPC に届かない | `param_cb` の `mpc_cfg.steering_tire_angle_gain_var = param.value` | 実行中に変えると、出力の舵角に掛ける値だけが変わる。MPC の舵角速度の上限（`steer_rate_max` / gain）は `_initialize()` で作ったときの gain のままなので、MPC が想定する舵角速度と実際の出力が食い違う | 出力の舵角に掛ける値と、MPC の舵角速度の上限の両方を、新しい gain で計算し直す |
 | 障害物ありの経路制約が狭まる一方 | `ReferencePath.update_path_constraints()` の `wp.ub_sm` / `wp.lb_sm` | 前回の `ub_sm` / `lb_sm` が次の周期の上限になり、V2X の更新か参照パスの再構築で `reset_dynamic_constraints()` されるまで広がらない | その周期の地図だけから決める |
 | 周回しない経路の終端で止まる | `MPC._init_problem()` の `xmin_dyn[self.nx::self.nx] = lb` | `circular: false` で残りの waypoint が N より少なくなると、経路制約表の行（長さ N）と horizon の長さが合わず `ValueError` になる。また経路制約表の行の番号が表の先頭に戻る | horizon を縮め、終端より先の経路制約は最後の waypoint の幅を使う |
-| 経路制約表がその場で書き換わる | `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（numpy の view）が書き換わり元に戻らない。同じ行を使う間、緩めた分が積み重なって境界が広がり、道路の幅を超えることもある | 表を持たず、解くたびに waypoint の幅と緩めた安全マージンから求める（幅が足りなければ上下とも 0）。緩めても道路の端を超えない。kashiwanoha では初期位置・向きを AWSIM に合わせる必要がある（上の既知の問題） |
-| 周回経路のつなぎ目で horizon が乱れる | `ReferencePath._construct_path()` の `wp_x + wp_x[:self.smoothing_distance * 3]`、`get_waypoint()` | 末尾の waypoint が先頭と重なったまま、`get_waypoint()` は waypoint 数で折り返す。horizon がつなぎ目をまたぐと、重なった区間をもう一度たどる。移植した C++ 版で測ると、デフォルトのコース（置き換える前の raceline）では末尾の 16 個が先頭と重なり、11.19 m 逆戻りするステップが入る（現在の waypoint が 504〜509 のとき）。kashiwanoha では 1 個が重なり、長さ 0 のステップが入る（356〜375 のとき） | 重複のない 1 周分の waypoint を作る（デフォルトのコースは、置き換える前の raceline で 526 → 509 個、今の raceline で 351 → 349 個。kashiwanoha は 378 → 377 個）。走行は、簡単な車両モデルの閉ループと、AWSIM の 2 つのコースで確かめた |
-| QP の曲率の変化の上限が厳しすぎる | `MPC._init_problem()` の `max_delta_change = self.max_steering_rate * self.model.Ts` | 連続するステップの曲率の差を、舵角速度の上限 × 制御周期 Ts（1/40 s）で制限する。ステップは waypoint 1 個分（約 1.0 m）で、20 km/h では 0.178 s かかるので、7.1 倍厳しい（kashiwanoha は 5 km/h で進むので 0.717 s かかり、29 倍）。horizon 全体でも曲率をほとんど変えられず、移植した C++ 版の閉ループでは、デフォルトのコースで制約の 78% が上下限に張り付いていた | ステップを参照速度で進む所要時間（Δs / v_ref）を掛ける。簡単な車両モデルの閉ループでは、`solve()` の平均時間がデフォルトのコースで 4.4 → 1.2 ms、kashiwanoha で 3.4 → 0.35 ms に減り、解けない周期は 0 のまま、最大の横ずれは 1.40 m のまま / 0.53 → 0.44 m。AWSIM では、この修正だけ（`R[1] = 0` のまま）だと直線で蛇行した。`R[1]` を 1e8 にすることとセットで使う（上の「`R[1] = 0` だと直線で舵が振れる」） |
-| 範囲外のパラメータを検査しない | `param_cb` | `ros2 param set` の値を検査せずに反映する。移植した C++ 版でも、負の `v_max` は `std::clamp` の上限が下限より小さくなり（未定義動作）、`steering_tire_angle_gain_var` が 0 だと舵角速度の上限が 0 除算になり、負の `ay_max` は速度の上限が NaN になっていた。無限大の重み（`Q0` に `.inf` など）は指令が NaN になった（ノードの結合テストで 60 周期すべて） | 範囲外の値、NaN、無限大を拒否する（上の [ROS パラメータ](#ros-パラメータ)）。起動時も、チューニング用のパラメータの値（config の値か、起動時に与えた値）を同じ検査に通し、範囲外なら例外で止める。それ以外の config のキー（`N`、`resolution`、`control_rate` など）は検査していない |
-| NaN の指令がローパスに残り続ける | `MPCController._control()` の `self._last_acc + (acc - self._last_acc) * ...`、`self._last_u[1] + ...` | 加速度と舵角のローパスは前回の値を入力にするので、NaN が 1 回入ると、ゲインが 1.0 でも NaN のまま戻らない。移植した C++ 版では、odometry の x を 1 周期だけ NaN にすると、舵角と加速度の指令がその後ずっと NaN になった（OSQP のステータスは `solved`、ログなし。`MpcController::run` を直接呼ぶ実験で 40 周期目まで）。Python 版は式が同じことをコードで確認しただけで、実行しては未確認 | 指令に NaN か無限大があれば、停止指令（速度 0、加速度 `a_min`、舵角は前回のまま）に置き換えて WARN を出し、置き換えた後の値を前回の指令として覚える。odometry の値そのものは検査していない（`Mpc` は NaN の位置で 1 回解き、前回の解に NaN が残るので次の周期の速度も NaN になる。停止指令は 2 周期続き、その次の周期から戻る。障害物回避が有効なときの NaN の位置は未確認） |
+| 経路制約表がその場で書き換わる | `MPC._init_problem()` の `ub -= safety_margin_diff` | 障害物なしのとき、安全マージンを緩めて解き直すと、事前計算した経路制約表の行（numpy の view）が書き換わり元に戻らない。同じ行を使う間、緩めた分が積み重なって境界が広がり、道路の幅を超えることもある。表の行は waypoint 数 − 1 で折り返すので、周回のつなぎ目の後は動力学の waypoint と 1 個ずれる | 表を持たず、解くたびに waypoint の幅と緩めた安全マージンから求める（幅が足りなければ上下とも 0）。緩めても道路の端を超えない。kashiwanoha では初期位置・向きを AWSIM に合わせる必要がある（上の既知の問題） |
+| 周回経路のつなぎ目で horizon が乱れる | `ReferencePath._construct_path()` の `wp_x + wp_x[:self.smoothing_distance * 3]`、`get_waypoint()` | 末尾の waypoint が先頭と重なったまま、`get_waypoint()` は waypoint 数で折り返す。2 つのコースとも末尾の 1 個が先頭と重なり、horizon がつなぎ目をまたぐと、長さ 0 のステップが入る。trajectory の点の間隔が `resolution` より粗いと、重なる個数が増え、重なった区間を逆戻りしてもう一度たどる | 重複のない 1 周分の waypoint を作る。最後の点から最初の点への区間も補間し（trajectory の最後の点が最初の点と同じなら、その 1 点は捨てる）、移動平均と曲率の前後の点は周回で取るので、先頭の waypoint にも曲率が入る（Python 版は 0）。`/mpc/ref_path` のマーカーは、最後の waypoint から最初の waypoint への線も描いて閉じる（デフォルトのコースは 351 → 349 個、kashiwanoha は 378 → 377 個）。走行は、閉ループと、AWSIM の 2 つのコースで確かめた |
+| QP の曲率の変化の上限が厳しすぎる | `MPC._init_problem()` の `max_delta_change = self.max_steering_rate * self.model.Ts` | 連続するステップの曲率の差を、舵角速度の上限 × 制御周期 Ts（1/40 s）で制限する。ステップは waypoint 1 個分（約 1.0 m）で、20 km/h では 0.178 s かかるので、7.1 倍厳しい（kashiwanoha は 5 km/h で進むので 0.717 s かかり、29 倍）。horizon 全体でも曲率をほとんど変えられない。C++ 版の上限をこの式に戻した閉ループ（`R[1]` = 0）では、収束しないまま返った解を使う周期が、デフォルトのコースで約 80%、kashiwanoha で約 38% あった | ステップを参照速度で進む所要時間（Δs / v_ref）を掛ける。`R[1]` を 1e8 にすることとセットで使う（上の「`R[1] = 0` だと直線で舵が振れる」） |
+| 範囲外のパラメータを検査しない | `param_cb` | `ros2 param set` の値を検査せずに反映する。C++ 版で検査をしないと、負の `v_max` は `std::clamp` の上限が下限より小さくなり（未定義動作）、`steering_tire_angle_gain_var` が 0 だと舵角速度の上限が 0 除算になり、負の `ay_max` は速度の上限が NaN に、無限大の重み（`Q0` に `.inf` など）は指令が NaN になる | 範囲外の値、NaN、無限大を拒否する（`successful = false` と理由を返す。上の [ROS パラメータ](#ros-パラメータ)）。起動時も、チューニング用のパラメータの値（config の値か、起動時に与えた値）を同じ検査に通し、範囲外なら例外で止める。それ以外の config のキー（`N`、`resolution`、`control_rate` など）は検査していない |
+| コアを作る前のパラメータ変更が捨てられる | `param_cb` | コア（MPC）を作る前に `ros2 param set` された値は捨てる。WARN は出すが `successful` は true を返すので、成功と表示されるのに反映されない | config に反映し、コアを作るときに使う |
+| 起動時に与えたチューニングパラメータが使われない | `_setup_parameters_callback()` の `declare_parameter(...)` | launch の `<param>` や `--ros-args -p` で与えた値は、`declare_parameter` の戻り値を使わないので、パラメータには表示されるが MPC は config の値のまま（コードを読んで確認。実行しては未確認） | 起動時に与えた値を config に書き戻して使う。範囲外なら例外で起動を止める |
+| NaN の指令がローパスに残り続ける | `MPCController._control()` の `self._last_acc + (acc - self._last_acc) * ...`、`self._last_u[1] + ...` | 加速度と舵角のローパスは前回の値を入力にするので、NaN が 1 回入ると、ゲインが 1.0 でも NaN のまま戻らない。C++ 版でこの検査をしないと、odometry の x が 1 周期 NaN になるだけで、舵角と加速度の指令がその後ずっと NaN になる（OSQP のステータスは `solved` のままで、ログも出ない）。Python 版は式が同じことをコードで確認しただけで、実行しては未確認 | 指令に NaN か無限大があれば、停止指令（速度 0、加速度 `a_min`、舵角は前回のまま）に置き換えて WARN を出し、置き換えた後の値を前回の指令として覚える。odometry の値そのものは検査していない（`Mpc` は NaN の位置で 1 回解き、前回の解に NaN が残るので次の周期の速度も NaN になる。停止指令は 2 周期続き、その次の周期から戻る。障害物回避が有効なときの NaN の位置は未確認） |
+| OSQP の失敗で止まる | `MPC.get_control()` の `except TypeError or ValueError:` | OSQP の setup や solve が例外を投げると止まる。最初の `_init_problem()` は `try` の外にあり、`try` の中でも `TypeError` 以外は捕まえない（下の「例外処理が `ValueError` を捕まえない」） | 例外にせず、解けないときと同じく安全マージンを緩めて解き直し、それでも失敗するなら前回の解を使う。WARN を出す |
+| マーカーの frame_id が `"map"` 固定 | `_publish_mpc_pred_marker()`、`_publish_ref_path_marker()` の `frame_id = "map"` | trajectory の frame が `map` でないと、マーカーがずれる（今は trajectory が `map` なので、表示は同じ） | trajectory の frame_id を使う |
+| `control_rate` が 4 Hz 未満だと止まる | `_control()` の `self._loop % (self._mpc_cfg.control_rate // 4)` | `control_rate // 4` が 0 になり、`ZeroDivisionError` で止まる | 4 Hz 未満では、予測マーカーを毎周期作る |
 | 地図の端の障害物で止まる | `Map.add_obstacles()` | 障害物を描く正方形が地図の端にかかると numpy のスライスと mask の形が合わず `IndexError` になる | 移植時から、地図内の部分だけ描く |
 
 ### Python 版だけのもの
@@ -543,3 +531,53 @@ kashiwanoha で走り出せなかった件は、AWSIM のログと、kashiwanoha
 | `drive()` の結果が使われない | `MPCController._control()` | `drive()` で更新した位置と s は、次の周期の `update_states()` で上書きされる（C++ 版には移植していない） |
 | 速度プロファイルの計算が無駄 | `_create_reference_path_from_autoware_trajectory()` | `compute_speed_profile()`（QP）で計算した参照速度を、直後に trajectory の速度で上書きしている（C++ 版には移植していない） |
 | コールバックと制御ループの排他なし | `MPCController` | コールバック（別スレッド）が書き換える odometry・trajectory・障害物を、制御ループがロックなしで読む（C++ 版は single-threaded executor） |
+
+## C++ 移植後のリファクタリングで変わったもの
+
+C++ 版を移植した後、リファクタリングの PR（[#377](https://github.com/AutomotiveAIChallenge/aichallenge-racingkart/pull/377)）で、移植した時点の C++ 版から変えた点の一覧。Python 版は変えていない。今の仕様は上の各節に書いてあり、ここには経過だけを書く。
+
+### 構成
+
+| 項目 | 移植した時点 | 今 |
+|---|---|---|
+| MPC の本体 | `MpcSolver`（`mpc_solver.{hpp,cpp}`）が QP の組み立てから求解・解き直しまでを持つ | `Mpc`（`mpc.{hpp,cpp}`）が求解・解き直し・前回の解の利用を持ち、QP の組み立ては `mpc_qp`（`build_qp()`、`QpLayout`）に分けた |
+| ROS メッセージとの変換 | `MpcController` の中 | `message_conversion` |
+| チューニング用のパラメータ | ノードの中 | `tuning`（宣言・反映・値の検査） |
+| config の値の構造体 | `mpc_controller.hpp` の中 | `mpc_controller_config.hpp` |
+| 経路制約 | 障害物なしは事前に作った表、障害物ありは waypoint に持たせた値を、周期をまたいで使う | 周期をまたいで持たず、解くたびに計算する |
+| テスト | クラスごとの単体テスト、ノードの結合テストと、Python 版から作った golden データとの比較（`test_golden_equivalence`） | golden 比較を削除し（[Python 版との等価性](#python-版との等価性移植時)）、単体テストを増やして、閉ループのテスト（`test_closed_loop`）を足した |
+
+### 挙動
+
+「今」の列の詳しい内容は、[既知の問題](#既知の問題) の「C++ 版で直したもの（Python 版には残る）」と [Python 版との違い](#python-版との違い) にある。
+
+| 項目 | 移植した時点 | 今 |
+|---|---|---|
+| `wp_id_offset` | 解き直しのたびに足され、1 周期で最大 6 回分累積する | 1 周期に 1 回だけ足す |
+| 解き直しの条件 | 解がないときに加え、解の曲率に 0 が含まれるときも解き直す | 解がないときだけ解き直す |
+| 障害物なしの経路制約 | 事前に作った表の行を、安全マージンを緩めるときにその場で書き換える。緩めた分が元に戻らず積み重なり、道路の幅を超えることがある | 解くたびに waypoint の幅と安全マージンから求める。緩めても道路の端を超えない。この変更で、kashiwanoha は走り出す前に姿勢合わせが要るようになった（以前は、広がり続ける経路制約のおかげで経路に戻れていた） |
+| 障害物ありの経路制約 | 前の周期の上下限が次の周期の上限になり、狭まる一方 | その周期の地図だけから決める |
+| 周回しない経路の終端 | 残りの waypoint が N より少なくなると、例外で止まる | horizon を残りの数まで縮めて解く |
+| OSQP の失敗 | setup や solve の失敗で例外が飛び、ノードが止まる | 解がないときと同じく、解き直してから前回の解を使う |
+| 実行中の `v_max` の変更 | 停止要求後の減速の上限に km/h の値のまま使い、全 waypoint の参照速度も `v_max` で上書きする | m/s に換算し、速度の上限としてだけ使う |
+| 実行中の `steering_tire_angle_gain_var` の変更 | 出力の舵角に掛ける値だけが変わる | MPC の舵角速度の上限も計算し直す |
+| コアを作る前のパラメータ変更 | 捨てる（WARN を出すが、`ros2 param set` は成功を返す） | config に反映し、コアを作るときに使う |
+| 起動時に与えたチューニングパラメータ | パラメータには表示されるが、MPC は config の値で動く | config に書き戻して使う |
+| 範囲外・NaN・無限大のパラメータ | 検査せずに反映する | 拒否する（起動時は例外で止める） |
+| マーカーの frame_id | `"map"` 固定 | trajectory の frame_id |
+| `control_rate` が 4 Hz 未満のときの予測マーカー | 出ない | 毎周期作る |
+| 周回経路の waypoint | 末尾の waypoint が先頭と重なる | 重複のない 1 周分にし、`/mpc/ref_path` のマーカーも閉じる |
+| QP の曲率の変化の上限 | 舵角速度の上限 × 制御周期 | 舵角速度の上限 × ステップの所要時間。曲率の重み `R[1]` とセットで変えた（下の「データと設定」） |
+| 横位置の目標 | 常に走行可能領域の中央 | 既定は参照経路。config の `follow_center_of_drivable_area` で選べる |
+| 古い入力 | 確かめない | stamp が 10 秒より古ければ WARN を出す |
+| 収束しないまま返った解 | 何も出さずに使う | 使い、WARN を出す |
+| NaN や無限大の指令 | そのまま出す。ローパスが前回の値を入力にするので、1 回入ると NaN のまま戻らない | 停止指令に置き換え、WARN を出す |
+| 障害物回避を有効にしたときの起動時の WARN（未検証という内容） | 出す | 出さない（AWSIM で確認したため） |
+
+### データと設定
+
+| 項目 | 移植した時点 | 今 |
+|---|---|---|
+| デフォルトのコースの raceline（`simple_trajectory_generator` の `raceline_awsim_30km.csv`） | MPC 用に作られたものではなく、走行可能領域の外にかかる所があった。横位置の目標を参照経路にすると、そこで安全マージンの緩和や収束しない解が出て、走行がぎこちなくなった | 2026 年大会の実装（commit c7e6ba9）で MPC が読んでいた経路（`env/final_ver3/traj_mincurv.csv`）と同じ点列（350 点、約 1 m 間隔）。速度は 8.33 m/s の一定値。`simple_pure_pursuit` も同じ raceline を使う |
+| `reference_path.resolution` | 0.6 | 1.0（waypoint の実際の間隔に合わせた。waypoint は 0.6 のときと同じ） |
+| `mpc.R`（`R[1]` は曲率の重み） | `[100000.0, 0.0]` | `[100000.0, 100000000.0]`。QP の曲率の変化の上限だけを直すと AWSIM で直線を蛇行したので、セットで変えた（厳しすぎた上限が、舵の振れを抑える役割もしていた） |

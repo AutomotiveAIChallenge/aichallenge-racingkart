@@ -76,7 +76,7 @@ double calculate_angle(const Point2d & p1, const Point2d & p2, const Point2d & p
   const double dx12 = p2.x - p1.x;
   const double dx23 = p3.x - p2.x;
   // The slope is undefined for vertical lines. Return 0.0 ("almost straight") so that the
-  // caller skips smoothing.
+  // caller does not smooth with these points.
   if (dx12 == 0.0 || dx23 == 0.0) {
     return 0.0;
   }
@@ -95,7 +95,7 @@ std::optional<Point2d> calculate_intersection(
 {
   const double dx12 = p2.x - p1.x;
   const double dx34 = p4.x - p3.x;
-  // Lines including a vertical one are not handled; the caller gives up smoothing.
+  // Lines including a vertical one are not handled; the caller does not smooth with them.
   if (dx12 == 0.0 || dx34 == 0.0) {
     return std::nullopt;
   }

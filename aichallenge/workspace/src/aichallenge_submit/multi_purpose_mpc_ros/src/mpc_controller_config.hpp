@@ -55,7 +55,8 @@ struct MpcControllerConfig
   double steer_low_pass_gain{1.0};
   // Number of waypoints by which the start of the horizon is moved ahead for the control delay.
   int wp_id_offset{0};
-  // true: the speed limit of each step uses the largest predicted curvature of the later steps.
+  // true: the speed limit of each step uses the largest predicted curvature of this step and the
+  // later ones.
   bool use_max_kappa_pred{true};
   // Target of the lateral position. false: the reference path. true: the center of the drivable
   // area.

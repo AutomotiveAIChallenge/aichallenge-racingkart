@@ -12,7 +12,8 @@ namespace multi_purpose_mpc_ros
 {
 namespace
 {
-// Non-owning OSQP view of a CscMatrix. OSQP copies the data in osqp_setup.
+// A CscMatrix converted to the types of OSQP (c_float, c_int). `matrix` points to the vectors of
+// this object. OSQP copies the data in osqp_setup.
 struct CscView
 {
   explicit CscView(const CscMatrix & m)

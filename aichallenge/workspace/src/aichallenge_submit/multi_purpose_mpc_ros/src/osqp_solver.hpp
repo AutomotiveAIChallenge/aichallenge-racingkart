@@ -52,8 +52,7 @@ struct QpSolution
   // true when x is used although OSQP did not converge to its tolerances (e.g. "solved
   // inaccurate" after the maximum number of iterations).
   bool inaccurate{false};
-  // true when OSQP failed to set up or to run (e.g. NaN in the problem or l > u). status_text
-  // tells which.
+  // true when OSQP failed to set up or to run (e.g. l > u). status_text tells which.
   bool failed{false};
   std::vector<double> x;
 };

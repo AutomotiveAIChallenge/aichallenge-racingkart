@@ -161,7 +161,8 @@ Mpc::SolveAttempts Mpc::solve_with_relaxation(
 
     const bool relaxed = (i > 0);
     // A solution with a relaxed margin ends the relaxation only when the previous cycle was
-    // solved; otherwise the margin is relaxed down to 0 and the last solution is used.
+    // solved; otherwise the margin is relaxed down to 0 and the result of that last attempt is
+    // used.
     if (!attempts.solution.has_solution || (relaxed && !previous_cycle_solved)) {
       continue;
     }
@@ -200,7 +201,7 @@ Mpc::MpcCommand Mpc::use_solution(const QpSolution & solution, const int horizon
   previous_inputs_.assign(solution.x.begin() + first_input, solution.x.end());
 
   // The steering angle of the first input, limited to the change that is possible in one control
-  // period from the previous command.
+  // period from the steering of the latest solved cycle.
   const double steering = to_steering(previous_inputs_[InputIndex::kappa]);
   const double max_delta_change = params_.qp.max_steering_rate * params_.control_period;
   previous_steering_ = std::clamp(
