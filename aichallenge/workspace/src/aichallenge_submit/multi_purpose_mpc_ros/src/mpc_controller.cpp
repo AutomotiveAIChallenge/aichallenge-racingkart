@@ -1,8 +1,11 @@
 #include "mpc_controller.hpp"
 
+#include "message_conversion.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <utility>
 
 namespace multi_purpose_mpc_ros
@@ -11,9 +14,9 @@ namespace
 {
 // Gain from the velocity error to the acceleration command.
 constexpr double velocity_feedback_gain = 100.0;
-constexpr double steering_tire_rotation_rate = 2.0;
 // The reference path is rebuilt from the latest trajectory every this number of cycles.
 constexpr int path_rebuild_interval = 100;
+// After a stop request, the velocity command becomes 0 when it has decreased below this [m/s].
 constexpr double stop_velocity_threshold = 0.5;
 // Margin added to the corridor used to select the V2X obstacles [m].
 constexpr double corridor_margin = 0.5;
@@ -23,127 +26,43 @@ double kmh_to_m_per_sec(const double kmh)
   return kmh / 3.6;
 }
 
-double numpy_clip(const double v, const double lo, const double hi)
-{
-  if (std::isnan(v) || std::isnan(lo) || std::isnan(hi)) {
-    return std::numeric_limits<double>::quiet_NaN();
-  }
-  return std::min(std::max(v, lo), hi);
-}
-
-MpcSolverParams create_solver_params(const MpcControllerConfig & config)
+MpcParams create_mpc_params(const MpcControllerConfig & config)
 {
   const double delta_max = config.delta_max_deg * (pi / 180.0);
-  MpcSolverParams params;
+  MpcParams params;
   params.horizon = config.horizon;
-  params.q = config.q;
-  params.r = config.r;
-  params.qn = config.qn;
-  params.v_max = kmh_to_m_per_sec(config.v_max_kmh);
-  params.kappa_max = std::tan(delta_max) / config.wheel_base;
-  params.ay_max = config.ay_max;
+  params.qp.q = config.q;
+  params.qp.r = config.r;
+  params.qp.qn = config.qn;
+  params.qp.v_max = kmh_to_m_per_sec(config.v_max_kmh);
+  params.qp.kappa_max = std::tan(delta_max) / config.wheel_base;
+  params.qp.ay_max = config.ay_max;
   // The steering command is multiplied by the gain before the vehicle applies its steering rate
   // limit, so the MPC uses the rate limit divided by the gain.
-  params.max_steering_rate = config.steer_rate_max / config.steering_tire_angle_gain_var;
+  params.qp.max_steering_rate = config.steer_rate_max / config.steering_tire_angle_gain_var;
   params.wp_id_offset = config.wp_id_offset;
   params.use_obstacle_avoidance = config.use_obstacle_avoidance;
-  params.use_max_kappa_pred = config.use_max_kappa_pred;
+  params.qp.use_max_kappa_pred = config.use_max_kappa_pred;
+  params.qp.follow_center_of_drivable_area = config.follow_center_of_drivable_area;
   params.wheel_base = config.wheel_base;
   params.vehicle_width = config.vehicle_width;
-  params.ts = 1.0 / config.control_rate;
+  params.control_period = 1.0 / config.control_rate;
   return params;
 }
 
-// Times of the V2X predictions: N samples over N / control_rate seconds.
-std::vector<double> create_v2x_t_samples(const MpcControllerConfig & config)
+// Times from now [s] at which the positions of the V2X vehicles are predicted: N times spread
+// evenly from 0 to N / control_rate seconds.
+std::vector<double> create_v2x_prediction_times(const MpcControllerConfig & config)
 {
-  const double t_horizon = config.horizon / config.control_rate;
-  std::vector<double> t_samples;
+  const double last_time = config.horizon / config.control_rate;
+  std::vector<double> times;
   for (int k = 0; k < config.horizon; ++k) {
-    t_samples.push_back(k * t_horizon / std::max(config.horizon - 1, 1));
+    times.push_back(k * last_time / std::max(config.horizon - 1, 1));
   }
-  return t_samples;
+  return times;
 }
 
-Pose2d to_pose(const nav_msgs::msg::Odometry & odometry)
-{
-  const auto & p = odometry.pose.pose;
-  return Pose2d{
-    p.position.x, p.position.y,
-    yaw_from_quaternion(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w)};
-}
-
-autoware_auto_control_msgs::msg::AckermannControlCommand create_command(
-  const rclcpp::Time & stamp, const double speed, const double steering, const double acc)
-{
-  autoware_auto_control_msgs::msg::AckermannControlCommand msg;
-  msg.stamp = stamp;
-  msg.lateral.stamp = stamp;
-  msg.lateral.steering_tire_angle = static_cast<float>(steering);
-  msg.lateral.steering_tire_rotation_rate = static_cast<float>(steering_tire_rotation_rate);
-  msg.longitudinal.stamp = stamp;
-  msg.longitudinal.speed = static_cast<float>(speed);
-  msg.longitudinal.acceleration = static_cast<float>(acc);
-  return msg;
-}
-
-visualization_msgs::msg::MarkerArray create_prediction_marker(
-  const std::vector<Point2d> & prediction)
-{
-  visualization_msgs::msg::MarkerArray markers;
-  visualization_msgs::msg::Marker base;
-  base.header.frame_id = "map";
-  base.ns = "mpc_pred";
-  base.type = visualization_msgs::msg::Marker::SPHERE;
-  base.action = visualization_msgs::msg::Marker::ADD;
-  base.scale.x = 0.5;
-  base.scale.y = 0.5;
-  base.scale.z = 0.5;
-  base.color.r = 0.0F;
-  base.color.g = 156.0F / 255.0F;
-  base.color.b = 209.0F / 255.0F;
-  base.color.a = 1.0F;
-  for (std::size_t i = 0; i < prediction.size(); ++i) {
-    visualization_msgs::msg::Marker m = base;
-    m.id = static_cast<int>(i);
-    m.pose.position.x = prediction[i].x;
-    m.pose.position.y = prediction[i].y;
-    markers.markers.push_back(m);
-  }
-  return markers;
-}
 }  // namespace
-
-double yaw_from_quaternion(const double x, const double y, const double z, const double w)
-{
-  const double sqx = x * x;
-  const double sqy = y * y;
-  const double sqz = z * z;
-  const double sqw = w * w;
-  const double sarg = -2 * (x * z - w * y) / (sqx + sqy + sqz + sqw);
-  if (sarg <= -0.99999) {
-    return -2. * std::atan2(y, x);
-  }
-  if (sarg >= 0.99999) {
-    return 2. * std::atan2(y, x);
-  }
-  return std::atan2(2. * (x * y + w * z), sqw + sqx - sqy - sqz);
-}
-
-std::optional<ReferencePath> create_reference_path(
-  const OccupancyGridMap & map, const autoware_auto_planning_msgs::msg::Trajectory & trajectory,
-  const ReferencePathParams & params)
-{
-  std::vector<double> x;
-  std::vector<double> y;
-  std::vector<double> v;
-  for (const auto & p : trajectory.points) {
-    x.push_back(p.pose.position.x);
-    y.push_back(p.pose.position.y);
-    v.push_back(p.longitudinal_velocity_mps);
-  }
-  return ReferencePath::create(map, x, y, v, params);
-}
 
 std::optional<MpcController> MpcController::create(
   const MpcControllerConfig & config, OccupancyGridMap map,
@@ -154,26 +73,24 @@ std::optional<MpcController> MpcController::create(
   if (!path) {
     return std::nullopt;
   }
-  MpcController controller(config, std::move(map), std::move(*path), stamp);
-  update_vehicle_state(controller.path_, to_pose(odometry), controller.state_);
+  MpcController controller(
+    config, std::move(map), std::move(*path), trajectory.header.frame_id, stamp);
+  controller.set_vehicle_pose(odometry_to_pose(odometry));
   return controller;
 }
 
 MpcController::MpcController(
   const MpcControllerConfig & config, OccupancyGridMap map, ReferencePath path,
-  const rclcpp::Time & stamp)
+  std::string frame_id, const rclcpp::Time & stamp)
 : config_(config),
   map_(std::move(map)),
   path_(std::move(path)),
-  solver_(create_solver_params(config)),
+  frame_id_(std::move(frame_id)),
+  mpc_(create_mpc_params(config)),
   v2x_tracker_(config.v_max_safety, config.position_jump_threshold),
-  v2x_t_samples_(create_v2x_t_samples(config)),
-  decel_v_max_(kmh_to_m_per_sec(config.v_max_kmh)),
-  last_t_(stamp)
+  v2x_prediction_times_(create_v2x_prediction_times(config)),
+  last_time_(stamp)
 {
-  if (!config_.use_obstacle_avoidance) {
-    path_.update_simple_path_constraints(config_.horizon, safety_margin(config_.vehicle_width));
-  }
 }
 
 ControlResult MpcController::run(
@@ -182,75 +99,118 @@ ControlResult MpcController::run(
   const bool control_enabled)
 {
   ControlResult result;
-  const double dt = static_cast<double>((stamp - last_t_).nanoseconds()) / 1e9;
-  last_t_ = stamp;
-  ++loop_;
+  const double dt = static_cast<double>((stamp - last_time_).nanoseconds()) / 1e9;
+  last_time_ = stamp;
+  ++cycle_count_;
 
-  if (loop_ % path_rebuild_interval == 0) {
-    rebuild_reference_path(trajectory, result);
+  if (cycle_count_ % path_rebuild_interval == 0) {
+    PathRebuildResult rebuild = rebuild_reference_path(trajectory);
+    result.path_rebuilt = rebuild.rebuilt;
+    if (rebuild.log_message) {
+      result.log_messages.push_back(std::move(*rebuild.log_message));
+    }
   }
   if (config_.use_obstacle_avoidance && obstacles_updated_) {
     redraw_obstacles();
   }
 
-  const double v = odometry.twist.twist.linear.x;
-  update_vehicle_state(path_, to_pose(odometry), state_);
-  result.solver = solver_.solve(path_, map_, state_);
-  double speed = result.solver.v;
-  double steering = result.solver.steering;
+  set_vehicle_pose(odometry_to_pose(odometry));
+  result.mpc = mpc_.compute_control(path_, map_, state_);
 
-  // Decelerate with a_min after a stop request.
-  if (!control_enabled) {
-    const double last_v_cmd = last_u_[0];
-    speed = (last_v_cmd < stop_velocity_threshold)
-              ? 0.0
-              : numpy_clip(last_v_cmd + config_.a_min * dt, 0.0, decel_v_max_);
+  const double vehicle_speed = odometry.twist.twist.linear.x;
+  ShapedCommand shaped = shape_command(result.mpc, vehicle_speed, dt, control_enabled);
+  if (shaped.log_message) {
+    result.log_messages.push_back(std::move(*shaped.log_message));
   }
-
-  double acc = numpy_clip(velocity_feedback_gain * (speed - v), config_.a_min, config_.a_max);
-  acc = last_acc_ + (acc - last_acc_) * config_.accel_low_pass_gain;
-  steering = last_u_[1] + (steering - last_u_[1]) * config_.steer_low_pass_gain;
-  last_acc_ = acc;
-  last_u_ = {speed, steering};
-
-  result.command_raw = create_command(stamp, speed, steering, acc);
+  const Command & command = shaped.command;
+  result.command_raw = create_command(stamp, command.speed, command.steering, command.acceleration);
   // The steering gain compensates the steering characteristics of the vehicle (also in AWSIM,
   // whose actuation converter takes the gain into account).
-  result.command =
-    create_command(stamp, speed, steering * config_.steering_tire_angle_gain_var, acc);
+  result.command = create_command(
+    stamp, command.speed, command.steering * config_.steering_tire_angle_gain_var,
+    command.acceleration);
 
-  const double marker_period = std::floor(config_.control_rate / 4);
-  if (result.solver.prediction && python_mod(loop_, marker_period) == 0.0) {
-    result.prediction_marker = create_prediction_marker(*result.solver.prediction);
+  // About every 0.25 s, and every cycle when the control rate is below 4 Hz.
+  const int marker_period = std::max(1, static_cast<int>(config_.control_rate / 4));
+  if (result.mpc.prediction && cycle_count_ % marker_period == 0) {
+    result.prediction_marker = create_prediction_marker(*result.mpc.prediction, frame_id_);
   }
-  const std::vector<LogMessage> & solver_logs = result.solver.log_messages;
-  result.log_messages.insert(result.log_messages.end(), solver_logs.begin(), solver_logs.end());
+  const std::vector<LogMessage> & mpc_logs = result.mpc.log_messages;
+  result.log_messages.insert(result.log_messages.end(), mpc_logs.begin(), mpc_logs.end());
   return result;
 }
 
-void MpcController::rebuild_reference_path(
-  const autoware_auto_planning_msgs::msg::Trajectory & trajectory, ControlResult & result)
+MpcController::ShapedCommand MpcController::shape_command(
+  const MpcResult & mpc_result, const double vehicle_speed, const double dt,
+  const bool control_enabled)
+{
+  Command command;
+  command.speed = mpc_result.v;
+  if (!control_enabled) {
+    // After a stop request, decrease the previous velocity command with a_min.
+    const double v_max = kmh_to_m_per_sec(config_.v_max_kmh);
+    command.speed = (last_speed_ < stop_velocity_threshold)
+                      ? 0.0
+                      : std::clamp(last_speed_ + config_.a_min * dt, 0.0, v_max);
+  }
+  // The acceleration follows the velocity command: the error times a gain, within the limits.
+  const double acceleration = std::clamp(
+    velocity_feedback_gain * (command.speed - vehicle_speed), config_.a_min, config_.a_max);
+  // First-order low-pass filters (the gain 1 does not filter).
+  command.acceleration =
+    last_acceleration_ + (acceleration - last_acceleration_) * config_.accel_low_pass_gain;
+  command.steering =
+    last_steering_ + (mpc_result.steering - last_steering_) * config_.steer_low_pass_gain;
+
+  ShapedCommand shaped;
+  const bool command_is_finite = std::isfinite(command.speed) && std::isfinite(command.steering) &&
+                                 std::isfinite(command.acceleration);
+  if (!command_is_finite) {
+    // A NaN or an infinite value (e.g. from a NaN in the odometry) must not be sent to the
+    // vehicle. It must not be kept as the previous command either: the low-pass filters would
+    // never get rid of it. A stop command is sent instead: decelerate with a_min and keep the
+    // steering of the previous cycle.
+    command.speed = 0.0;
+    command.steering = last_steering_;
+    command.acceleration = config_.a_min;
+    shaped.log_message = LogMessage{
+      LogMessageKind::CommandNotFinite,
+      "the command is NaN or infinite; a stop command is sent instead"};
+  }
+  last_speed_ = command.speed;
+  last_steering_ = command.steering;
+  last_acceleration_ = command.acceleration;
+  shaped.command = command;
+  return shaped;
+}
+
+PathRebuildResult MpcController::rebuild_reference_path(
+  const autoware_auto_planning_msgs::msg::Trajectory & trajectory)
 {
   if (config_.use_obstacle_avoidance) {
-    // Build the static corridor on the map without obstacles. The obstacles are drawn again
-    // below.
+    // Build the static corridor on the map without obstacles. run() draws the obstacles again
+    // after this function (obstacles_updated_).
     map_.reset();
     obstacles_updated_ = true;
   }
   std::optional<ReferencePath> path =
     create_reference_path(map_, trajectory, config_.reference_path);
   if (!path) {
-    result.log_messages.push_back(
-      {LogMessageKind::PathRebuildFailed,
-       "failed to rebuild the reference path from the trajectory"});
-    return;
-  }
-  if (!config_.use_obstacle_avoidance) {
-    path->update_simple_path_constraints(config_.horizon, safety_margin(config_.vehicle_width));
+    return {
+      false, LogMessage{
+               LogMessageKind::PathRebuildFailed,
+               "failed to rebuild the reference path from the trajectory"}};
   }
   path_ = std::move(*path);
-  update_vehicle_state(path_, state_.pose, state_);
-  result.path_rebuilt = true;
+  frame_id_ = trajectory.header.frame_id;
+  set_vehicle_pose(state_.pose);
+  return {true, std::nullopt};
+}
+
+void MpcController::set_vehicle_pose(const Pose2d & pose)
+{
+  state_.pose = pose;
+  state_.wp_id = find_closest_waypoint(path_, pose.x, pose.y);
 }
 
 void MpcController::redraw_obstacles()
@@ -258,7 +218,6 @@ void MpcController::redraw_obstacles()
   obstacles_updated_ = false;
   map_.reset();
   map_.add_obstacles(filter_obstacles_to_corridor(dynamic_obstacles_));
-  path_.reset_dynamic_constraints();
 }
 
 std::vector<Obstacle> MpcController::filter_obstacles_to_corridor(
@@ -288,83 +247,23 @@ std::vector<LogMessage> MpcController::update_v2x(
   const v2x_msgs::msg::V2XVehiclePositionArray & msg)
 {
   std::vector<LogMessage> log_messages = v2x_tracker_.update(msg);
-  dynamic_obstacles_ =
-    predictions_to_obstacles(v2x_tracker_.predict_all(v2x_t_samples_), config_.vehicle_radius);
+  dynamic_obstacles_ = predictions_to_obstacles(
+    v2x_tracker_.predict_all(v2x_prediction_times_), config_.vehicle_radius);
   obstacles_updated_ = true;
   return log_messages;
 }
 
-void MpcController::update_tuning(const TuningUpdate & update)
+void MpcController::update_tuning(const MpcControllerConfig & config)
 {
-  MpcSolverParams params = solver_.params();
-  if (update.v_max_kmh) {
-    // NOTE: the Python implementation stores the value in km/h for the deceleration limit and
-    // overwrites the reference velocity of all the waypoints (until the next path rebuild).
-    decel_v_max_ = *update.v_max_kmh;
-    params.v_max = kmh_to_m_per_sec(*update.v_max_kmh);
-    path_.set_v_ref(kmh_to_m_per_sec(*update.v_max_kmh));
-  }
-  if (update.steering_tire_angle_gain_var) {
-    config_.steering_tire_angle_gain_var = *update.steering_tire_angle_gain_var;
-  }
-  for (std::size_t i = 0; i < update.q.size(); ++i) {
-    if (update.q[i]) {
-      params.q[i] = *update.q[i];
-    }
-  }
-  for (std::size_t i = 0; i < update.r.size(); ++i) {
-    if (update.r[i]) {
-      params.r[i] = *update.r[i];
-    }
-  }
-  for (std::size_t i = 0; i < update.qn.size(); ++i) {
-    if (update.qn[i]) {
-      params.qn[i] = *update.qn[i];
-    }
-  }
-  if (update.ay_max) {
-    params.ay_max = *update.ay_max;
-  }
-  if (update.accel_low_pass_gain) {
-    config_.accel_low_pass_gain = *update.accel_low_pass_gain;
-  }
-  if (update.steer_low_pass_gain) {
-    config_.steer_low_pass_gain = *update.steer_low_pass_gain;
-  }
-  if (update.wp_id_offset) {
-    params.wp_id_offset = *update.wp_id_offset;
-  }
-  solver_.set_params(params);
+  // The MPC parameters are computed again from the config, as when the controller is created.
+  // v_max is an upper limit only: the reference velocity keeps coming from the trajectory.
+  config_ = config;
+  mpc_.set_params(create_mpc_params(config_));
 }
 
 visualization_msgs::msg::MarkerArray MpcController::create_reference_path_marker() const
 {
-  visualization_msgs::msg::MarkerArray markers;
-  visualization_msgs::msg::Marker base;
-  base.header.frame_id = "map";
-  base.ns = "ref_path";
-  base.type = visualization_msgs::msg::Marker::LINE_STRIP;
-  base.action = visualization_msgs::msg::Marker::ADD;
-  base.scale.x = 0.2;
-  base.color.r = 0.0F;
-  base.color.g = 0.0F;
-  base.color.b = 1.0F;
-  base.color.a = 0.7F;
-  const auto & waypoints = path_.waypoints();
-  for (std::size_t i = 0; i + 1 < waypoints.size(); ++i) {
-    visualization_msgs::msg::Marker m = base;
-    m.id = static_cast<int>(i);
-    geometry_msgs::msg::Point start;
-    start.x = waypoints[i].x;
-    start.y = waypoints[i].y;
-    geometry_msgs::msg::Point end;
-    end.x = waypoints[i + 1].x;
-    end.y = waypoints[i + 1].y;
-    m.points.push_back(start);
-    m.points.push_back(end);
-    markers.markers.push_back(m);
-  }
-  return markers;
+  return reference_path_to_marker(path_, frame_id_);
 }
 
 }  // namespace multi_purpose_mpc_ros

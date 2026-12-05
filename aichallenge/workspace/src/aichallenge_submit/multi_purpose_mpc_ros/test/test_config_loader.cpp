@@ -4,10 +4,8 @@
 
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace multi_purpose_mpc_ros
 {
@@ -47,6 +45,7 @@ mpc:
   steer_low_pass_gain: 0.92
   wp_id_offset: 4
   use_max_kappa_pred: false
+  follow_center_of_drivable_area: true
 v2x_obstacle_avoidance:
   vehicle_radius: 0.51
   v_max_safety: 30.1
@@ -99,50 +98,37 @@ TEST(ConfigLoader, EachKeyIsReadIntoItsField)
 {
   const TemporaryDirectory dir;
   const std::string path = dir.write("config.yaml", config_with_distinct_values);
-  struct Expectation
-  {
-    const char * key;
-    std::function<double(const MpcControllerConfig &)> field;
-    double expected;
-  };
-  const std::vector<Expectation> expectations{
-    {"reference_path.resolution", [](const auto & c) { return c.reference_path.resolution; }, 0.61},
-    {"reference_path.smoothing_distance",
-     [](const auto & c) { return c.reference_path.smoothing_distance; }, 3},
-    {"reference_path.max_width", [](const auto & c) { return c.reference_path.max_width; }, 6.1},
-    {"reference_path.circular", [](const auto & c) { return c.reference_path.circular; }, 0},
-    {"bicycle_model.length", [](const auto & c) { return c.wheel_base; }, 1.11},
-    {"bicycle_model.width", [](const auto & c) { return c.vehicle_width; }, 2.31},
-    {"mpc.N", [](const auto & c) { return c.horizon; }, 21},
-    {"mpc.Q[2]", [](const auto & c) { return c.q[2]; }, 1.03},
-    {"mpc.R[1]", [](const auto & c) { return c.r[1]; }, 2.02},
-    {"mpc.QN[0]", [](const auto & c) { return c.qn[0]; }, 3.01},
-    {"mpc.v_max", [](const auto & c) { return c.v_max_kmh; }, 20.1},
-    {"mpc.a_min", [](const auto & c) { return c.a_min; }, -1.61},
-    {"mpc.a_max", [](const auto & c) { return c.a_max; }, 0.71},
-    {"mpc.ay_max", [](const auto & c) { return c.ay_max; }, 6.51},
-    {"mpc.delta_max_deg", [](const auto & c) { return c.delta_max_deg; }, 32.1},
-    {"mpc.steer_rate_max", [](const auto & c) { return c.steer_rate_max; }, 0.351},
-    {"mpc.control_rate", [](const auto & c) { return c.control_rate; }, 41.0},
-    {"mpc.steering_tire_angle_gain_var",
-     [](const auto & c) { return c.steering_tire_angle_gain_var; }, 1.641},
-    {"mpc.accel_low_pass_gain", [](const auto & c) { return c.accel_low_pass_gain; }, 0.91},
-    {"mpc.steer_low_pass_gain", [](const auto & c) { return c.steer_low_pass_gain; }, 0.92},
-    {"mpc.wp_id_offset", [](const auto & c) { return c.wp_id_offset; }, 4},
-    {"mpc.use_max_kappa_pred", [](const auto & c) { return c.use_max_kappa_pred; }, 0},
-    {"v2x_obstacle_avoidance.vehicle_radius", [](const auto & c) { return c.vehicle_radius; },
-     0.51},
-    {"v2x_obstacle_avoidance.v_max_safety", [](const auto & c) { return c.v_max_safety; }, 30.1},
-    {"v2x_obstacle_avoidance.position_jump_threshold",
-     [](const auto & c) { return c.position_jump_threshold; }, 5.1},
-  };
   const bool use_obstacle_avoidance = true;
 
   const LoadedConfig actual = load_config(path, use_obstacle_avoidance);
 
-  for (const auto & e : expectations) {
-    EXPECT_DOUBLE_EQ(e.field(actual.controller), e.expected) << e.key;
-  }
+  const MpcControllerConfig & c = actual.controller;
+  EXPECT_DOUBLE_EQ(c.reference_path.resolution, 0.61);
+  EXPECT_EQ(c.reference_path.smoothing_distance, 3);
+  EXPECT_DOUBLE_EQ(c.reference_path.max_width, 6.1);
+  EXPECT_FALSE(c.reference_path.circular);
+  EXPECT_DOUBLE_EQ(c.wheel_base, 1.11);
+  EXPECT_DOUBLE_EQ(c.vehicle_width, 2.31);
+  EXPECT_EQ(c.horizon, 21);
+  EXPECT_DOUBLE_EQ(c.q[2], 1.03);
+  EXPECT_DOUBLE_EQ(c.r[1], 2.02);
+  EXPECT_DOUBLE_EQ(c.qn[0], 3.01);
+  EXPECT_DOUBLE_EQ(c.v_max_kmh, 20.1);
+  EXPECT_DOUBLE_EQ(c.a_min, -1.61);
+  EXPECT_DOUBLE_EQ(c.a_max, 0.71);
+  EXPECT_DOUBLE_EQ(c.ay_max, 6.51);
+  EXPECT_DOUBLE_EQ(c.delta_max_deg, 32.1);
+  EXPECT_DOUBLE_EQ(c.steer_rate_max, 0.351);
+  EXPECT_DOUBLE_EQ(c.control_rate, 41.0);
+  EXPECT_DOUBLE_EQ(c.steering_tire_angle_gain_var, 1.641);
+  EXPECT_DOUBLE_EQ(c.accel_low_pass_gain, 0.91);
+  EXPECT_DOUBLE_EQ(c.steer_low_pass_gain, 0.92);
+  EXPECT_EQ(c.wp_id_offset, 4);
+  EXPECT_FALSE(c.use_max_kappa_pred);
+  EXPECT_TRUE(c.follow_center_of_drivable_area);
+  EXPECT_DOUBLE_EQ(c.vehicle_radius, 0.51);
+  EXPECT_DOUBLE_EQ(c.v_max_safety, 30.1);
+  EXPECT_DOUBLE_EQ(c.position_jump_threshold, 5.1);
   EXPECT_TRUE(actual.save_config);
   EXPECT_EQ(actual.map_yaml_path, "data/test_map.yaml");
   EXPECT_EQ(actual.controller.use_obstacle_avoidance, use_obstacle_avoidance);

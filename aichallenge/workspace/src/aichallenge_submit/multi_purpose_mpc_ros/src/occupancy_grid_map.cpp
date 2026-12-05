@@ -64,7 +64,7 @@ std::vector<std::int8_t> process_map(
     throw std::invalid_argument("occupancy grid map image size does not match width x height");
   }
   std::vector<std::int8_t> data(image.size());
-  // Pixel values are compared with the threshold without normalization, as in Python.
+  // The raw pixel values (0-255) are compared with the threshold, without normalizing them.
   std::transform(image.begin(), image.end(), data.begin(), [occupied_thresh](std::uint8_t v) {
     return static_cast<double>(v) >= occupied_thresh ? free_cell : occupied_cell;
   });
@@ -88,7 +88,7 @@ OccupancyGridMap::OccupancyGridMap(
 
 Cell OccupancyGridMap::world_to_map(const double x, const double y) const
 {
-  // int() in Python truncates toward zero; static_cast<int> does the same.
+  // Adding 0.5 before the cast rounds to the nearest cell (the cast truncates toward zero).
   int dx = static_cast<int>((x - params_.origin_x) / params_.resolution + 0.5);
   int dy = static_cast<int>(
     static_cast<double>(height_ - 1) - (y - params_.origin_y) / params_.resolution + 0.5);
@@ -110,9 +110,8 @@ void OccupancyGridMap::add_obstacles(const std::vector<Obstacle> & obstacles)
   for (const auto & obstacle : obstacles) {
     const int radius_px = static_cast<int>(std::ceil(obstacle.radius / params_.resolution));
     const Cell center = world_to_map(obstacle.cx, obstacle.cy);
-    // Same square as the numpy slice [c - r, c + r) with the mask x^2 + y^2 <= r^2.
-    // NOTE: Python raises IndexError when the square crosses the map border; here the part
-    // inside the map is drawn.
+    // The cells within the radius r, in the square from c - r to c + r - 1 around the center c.
+    // The part outside the map is not drawn.
     for (int oy = -radius_px; oy < radius_px; ++oy) {
       for (int ox = -radius_px; ox < radius_px; ++ox) {
         if (ox * ox + oy * oy > radius_px * radius_px) {

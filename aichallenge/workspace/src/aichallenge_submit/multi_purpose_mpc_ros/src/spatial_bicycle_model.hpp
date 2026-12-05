@@ -1,6 +1,19 @@
 #ifndef SPATIAL_BICYCLE_MODEL_HPP_
 #define SPATIAL_BICYCLE_MODEL_HPP_
 
+// Spatial bicycle model (core, pure functions).
+//
+// The MPC does not describe the vehicle by its position on the map but relative to the reference
+// path, at the waypoint nearest to it:
+//   e_y    lateral deviation from the waypoint, positive to the left [m]
+//   e_psi  difference of the heading from the direction of the path [rad]
+//   t      time [s]
+// The inputs are the velocity v [m/s] and the curvature kappa [1/m] of the path that the vehicle
+// drives (kappa = tan(steering angle) / wheel base). "Spatial" means that one step of the model
+// is a distance along the path (from one waypoint to the next one), not a time.
+//
+// This file converts between the pose on the map and this state, and linearizes the model.
+
 #include "geometry.hpp"
 #include "reference_path.hpp"
 
@@ -28,34 +41,15 @@ struct LinearizedModel
   std::array<std::array<double, n_inputs>, n_states> b{};
 };
 
-// State of the vehicle along the reference path (BicycleModel in Python).
-struct VehicleState
-{
-  Pose2d pose;
-  double s{0.0};  // distance along the path [m]
-  int wp_id{0};
-  SpatialState spatial_state;
-};
-
-// t2s in Python.
+// State of a vehicle at `pose` relative to the waypoint `reference`. t is 0.
 SpatialState to_spatial_state(const Waypoint & reference, const Pose2d & pose);
-// s2t in Python (x and y only are used).
-Pose2d to_pose(const Waypoint & reference, double e_y, double e_psi);
+// Pose on the map of the state (e_y, e_psi) relative to the waypoint `reference`: the reverse of
+// to_spatial_state().
+Pose2d spatial_state_to_pose(const Waypoint & reference, double e_y, double e_psi);
 
+// Model of one step of delta_s [m] along the path, linearized at the reference velocity and
+// curvature of the waypoint.
 LinearizedModel linearize(double v_ref, double kappa_ref, double delta_s);
-
-// Safety margin of the vehicle modeled by its center of gravity (width / sqrt(2)).
-double safety_margin(double width);
-
-// Index of the waypoint nearest to (x, y) (get_closest_waypoint in Python).
-int find_closest_waypoint(const ReferencePath & path, double x, double y);
-
-// Sets the pose and updates the nearest waypoint and the distance along the path
-// (BicycleModel.update_states / update_reference_path in Python).
-void update_vehicle_state(const ReferencePath & path, const Pose2d & pose, VehicleState & state);
-
-// Waypoint ID from the distance along the path (get_current_waypoint in Python).
-int find_current_waypoint(const ReferencePath & path, double s);
 
 }  // namespace multi_purpose_mpc_ros
 

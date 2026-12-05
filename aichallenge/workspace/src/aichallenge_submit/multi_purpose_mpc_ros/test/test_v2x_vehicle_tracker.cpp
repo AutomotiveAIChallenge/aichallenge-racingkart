@@ -6,7 +6,6 @@
 #include <gtest/gtest.h>
 
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -14,7 +13,12 @@ namespace multi_purpose_mpc_ros
 {
 namespace
 {
-using Vehicle = std::tuple<std::string, double, double>;  // id, x, y
+struct Vehicle
+{
+  std::string id;
+  double x;
+  double y;
+};
 using Predictions = std::vector<std::pair<std::string, std::vector<Point2d>>>;
 
 constexpr double v_max_safety = 30.0;          // [m/s]
@@ -35,14 +39,14 @@ v2x_msgs::msg::V2XVehiclePositionArray make_msg(
   const double stamp_sec, const std::vector<Vehicle> & vehicles)
 {
   v2x_msgs::msg::V2XVehiclePositionArray msg;
-  for (const auto & [id, x, y] : vehicles) {
+  for (const Vehicle & vehicle : vehicles) {
     v2x_msgs::msg::V2XVehiclePosition v;
     v.header.stamp.sec = static_cast<int32_t>(stamp_sec);
     v.header.stamp.nanosec =
       static_cast<uint32_t>((stamp_sec - static_cast<int32_t>(stamp_sec)) * 1e9);
-    v.vehicle_id = id;
-    v.position.x = x;
-    v.position.y = y;
+    v.vehicle_id = vehicle.id;
+    v.position.x = vehicle.x;
+    v.position.y = vehicle.y;
     msg.vehicles.push_back(v);
   }
   return msg;
@@ -51,8 +55,10 @@ v2x_msgs::msg::V2XVehiclePositionArray make_msg(
 // Velocity of the vehicle: prediction at t = 1 s minus prediction at t = 0 s.
 Point2d velocity_of(const V2xVehicleTracker & tracker, const std::string & id)
 {
-  for (const auto & [vid, points] : tracker.predict_all({0.0, 1.0})) {
-    if (vid == id) {
+  for (const auto & prediction : tracker.predict_all({0.0, 1.0})) {
+    const std::string & predicted_id = prediction.first;
+    const std::vector<Point2d> & points = prediction.second;
+    if (predicted_id == id) {
       return Point2d{points[1].x - points[0].x, points[1].y - points[0].y};
     }
   }
@@ -91,10 +97,10 @@ TEST(V2xVehicleTracker, PredictionsFollowConstantVelocityFromLatestSample)
   V2xVehicleTracker tracker(v_max_safety, large_jump_threshold);
   tracker.update(make_msg(0.0, {d2_at_start}));
   tracker.update(make_msg(0.5, {d2_after_half_second}));
-  const std::vector<double> t_samples{0.0, 0.5, 1.0};
+  const std::vector<double> prediction_times{0.0, 0.5, 1.0};
   const std::vector<Point2d> expected{{5.0, 2.5}, {10.0, 5.0}, {15.0, 7.5}};
 
-  const Predictions actual = tracker.predict_all(t_samples);
+  const Predictions actual = tracker.predict_all(prediction_times);
 
   ASSERT_EQ(actual.size(), 1U);
   ASSERT_EQ(actual[0].second.size(), expected.size());

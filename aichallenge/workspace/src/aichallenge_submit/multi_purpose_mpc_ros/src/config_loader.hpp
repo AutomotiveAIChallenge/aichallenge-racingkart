@@ -1,7 +1,10 @@
 #ifndef CONFIG_LOADER_HPP_
 #define CONFIG_LOADER_HPP_
 
-#include "mpc_controller.hpp"
+// File IO of the node layer: reads config.yaml into MpcControllerConfig and the occupancy grid
+// map (yaml and PGM). Uses yaml-cpp but no ROS.
+
+#include "mpc_controller_config.hpp"
 #include "occupancy_grid_map.hpp"
 
 #include <string>
