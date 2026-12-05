@@ -82,10 +82,17 @@ TEST(ReferencePath, CircularPathIgnoresFirstPointRepeatedAtEnd)
   const OccupancyGridMap map = make_open_map();
   const bool close_trajectory = true;
 
+  const auto expected = make_circle_path(map);
+  ASSERT_TRUE(expected.has_value());
+
   const auto path = make_circle_path(map, close_trajectory);
 
   ASSERT_TRUE(path.has_value());
-  EXPECT_EQ(path->size(), circle_points);
+  ASSERT_EQ(path->size(), expected->size());
+  for (int i = 0; i < path->size(); ++i) {
+    EXPECT_DOUBLE_EQ(path->get_waypoint(i).x, expected->get_waypoint(i).x) << "waypoint " << i;
+    EXPECT_DOUBLE_EQ(path->get_waypoint(i).y, expected->get_waypoint(i).y) << "waypoint " << i;
+  }
 }
 
 TEST(ReferencePath, WidthIsDistanceToNearestOccupiedCellOnEachSide)

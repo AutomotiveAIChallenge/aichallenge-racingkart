@@ -23,6 +23,8 @@ constexpr double ay_max = 6.5;
 constexpr double max_steering_rate = 0.2;
 constexpr double q_e_y = 3000000.0;
 constexpr double qn_e_y = 1000000.0;
+constexpr double r_v = 100000.0;
+constexpr double r_kappa = 100000000.0;
 // Path bounds of e_y for every step.
 constexpr double bound_ub = 1.0;
 constexpr double bound_lb = -0.5;
@@ -48,7 +50,7 @@ QpParams make_params()
 {
   QpParams p;
   p.q = {q_e_y, 90000000.0, 100000.0};
-  p.r = {100000.0, 0.0};
+  p.r = {r_v, r_kappa};
   p.qn = {qn_e_y, 1000.0, 10000.0};
   p.v_max = v_max;
   p.kappa_max = std::tan(32.0 * pi / 180.0) / 1.087;
@@ -94,7 +96,7 @@ double entry(const CscMatrix & m, const std::size_t row, const std::size_t col)
   return 0.0;
 }
 
-// Expects that the dynamics rows of step n are x_{n+1} = A x_n + B u_n + B u_ref - f for the
+// Expects that the dynamics rows of step n are A x_n + B u_n - x_{n+1} = B u_ref - f for the
 // model linearized at (v_ref, kappa_ref, delta_s).
 void expect_dynamics_of_step(
   const QpProblem & actual, const std::size_t n, const double v_ref, const double kappa_ref,
@@ -196,6 +198,51 @@ TEST_F(BuildQpTest, SteeringRateBoundsAreMaxSteeringRateTimesStepTime)
   for (std::size_t n = 0; n + 1 < layout.horizon; ++n) {
     EXPECT_DOUBLE_EQ(actual.l[layout.rate_row(n)], -expected);
     EXPECT_DOUBLE_EQ(actual.u[layout.rate_row(n)], expected);
+  }
+}
+
+TEST_F(BuildQpTest, ReferenceVelocityAboveVMaxIsLimitedToVMax)
+{
+  // The reference velocity of the path (3 m/s) is above v_max (2 m/s), so the steps are made for
+  // 2 m/s: 0.5 m / 2 m/s = 0.25 s for each step, and the linear cost of v_n is -R[0] * 2.
+  const ReferencePath fast_path = *make_straight_path(map_, 3.0, 3.0);
+  QpParams params = make_params();
+  params.v_max = 2.0;
+  const double expected_rate_bound = max_steering_rate * 0.25;
+  const double expected_cost = -r_v * 2.0;
+
+  const QpProblem actual = build_qp(fast_path, params, make_inputs());
+
+  for (std::size_t n = 0; n + 1 < layout.horizon; ++n) {
+    EXPECT_DOUBLE_EQ(actual.u[layout.rate_row(n)], expected_rate_bound) << "step " << n;
+  }
+  for (std::size_t n = 0; n < layout.horizon; ++n) {
+    EXPECT_DOUBLE_EQ(actual.q[layout.input(n, InputIndex::v)], expected_cost) << "step " << n;
+  }
+}
+
+TEST_F(BuildQpTest, EachStepUsesReferenceVelocityOfItsWaypoint)
+{
+  // The reference velocity of the path changes from 1 m/s to 2 m/s in the middle (x = 8 m). The
+  // horizon starts at waypoint 8 (x = 7.0), so its first steps are made for 1 m/s and its last
+  // ones for 2 m/s: step n uses the waypoint start_wp_id + n.
+  const ReferencePath path = *make_straight_path(map_, 1.0, 2.0);
+  QpInputs inputs = make_inputs();
+  inputs.start_wp_id = 8;
+  const double delta_s = 0.5;
+  ASSERT_DOUBLE_EQ(path.get_waypoint(inputs.start_wp_id).v_ref, 1.0);
+  ASSERT_DOUBLE_EQ(path.get_waypoint(inputs.start_wp_id + horizon - 1).v_ref, 2.0);
+
+  const QpProblem actual = build_qp(path, make_params(), inputs);
+
+  for (int n = 0; n < horizon; ++n) {
+    const double v_ref = path.get_waypoint(inputs.start_wp_id + n).v_ref;
+    const auto step = static_cast<std::size_t>(n);
+    EXPECT_DOUBLE_EQ(actual.q[layout.input(step, InputIndex::v)], -r_v * v_ref) << "step " << n;
+    if (n + 1 < horizon) {
+      EXPECT_DOUBLE_EQ(actual.u[layout.rate_row(step)], max_steering_rate * (delta_s / v_ref))
+        << "step " << n;
+    }
   }
 }
 
@@ -363,9 +410,8 @@ TEST_F(BuildQpTest, ConstraintMatrixHasNoOtherEntries)
 
 TEST_F(BuildQpTest, CostWeightsAreStateTerminalAndInputWeights)
 {
-  // P = diag(Q x N, QN, R x N); R[1] = 0 is not stored, so its diagonal is 0. With the center of
-  // the drivable area as the target, the linear cost of the terminal e_y is -QN[0] * (middle of
-  // the last bounds).
+  // P = diag(Q x N, QN, R x N). With the center of the drivable area as the target, the linear
+  // cost of the terminal e_y is -QN[0] * (middle of the last bounds).
   QpParams params = make_params();
   params.follow_center_of_drivable_area = true;
   std::vector<double> expected_diagonal;
@@ -382,6 +428,26 @@ TEST_F(BuildQpTest, CostWeightsAreStateTerminalAndInputWeights)
 
   EXPECT_EQ(diagonal(actual.p), expected_diagonal);
   EXPECT_DOUBLE_EQ(actual.q[layout.state(layout.horizon, StateIndex::e_y)], expected_terminal_cost);
+}
+
+TEST_F(BuildQpTest, LinearCostOfInputsIsMinusWeightTimesReference)
+{
+  // The references of the inputs of step n are the velocity and the curvature of its waypoint.
+  // On the circle the reference curvature is not zero.
+  const OccupancyGridMap map = test::make_open_map();
+  const ReferencePath circle = *test::make_circle_path(map);
+  const QpInputs inputs = make_inputs();
+
+  const QpProblem actual = build_qp(circle, make_params(), inputs);
+
+  for (int n = 0; n < horizon; ++n) {
+    const Waypoint & wp = circle.get_waypoint(inputs.start_wp_id + n);
+    const auto step = static_cast<std::size_t>(n);
+    ASSERT_GT(std::abs(wp.kappa), 0.1);
+    EXPECT_DOUBLE_EQ(actual.q[layout.input(step, InputIndex::v)], -r_v * wp.v_ref) << "step " << n;
+    EXPECT_DOUBLE_EQ(actual.q[layout.input(step, InputIndex::kappa)], -r_kappa * wp.kappa)
+      << "step " << n;
+  }
 }
 
 TEST_F(BuildQpTest, PathBoundsOfOtherLengthThrow)

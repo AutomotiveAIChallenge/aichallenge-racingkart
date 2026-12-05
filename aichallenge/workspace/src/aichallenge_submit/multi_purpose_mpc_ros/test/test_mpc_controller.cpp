@@ -129,6 +129,40 @@ TEST(MpcController, AccelerationLowPassMovesHalfwayWithGainHalf)
   EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, expected);
 }
 
+TEST(MpcController, AccelerationLowPassStartsFromPreviousCommand)
+{
+  // With the gain 0.5 the command moves halfway from the previous command to a_max in every
+  // cycle: 0.35 in the first cycle and 0.35 + (0.7 - 0.35) x 0.5 in the second one.
+  MpcControllerConfig config = make_default_config();
+  config.accel_low_pass_gain = 0.5;
+  Driver driver(config, cruise_velocity);
+  const double stopped = 0.0;
+  driver.run(stopped);
+  const float expected = 0.525F;
+
+  const ControlResult actual = driver.run(stopped);
+
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, expected);
+}
+
+TEST(MpcController, SteeringLowPassStartsFromPreviousCommand)
+{
+  // With the gain 0.5 the command moves halfway from the previous command to the steering of the
+  // MPC in every cycle. The previous command is 0 at the start.
+  MpcControllerConfig config = make_default_config();
+  config.steer_low_pass_gain = 0.5;
+  Driver driver(config, cruise_velocity);
+
+  const ControlResult first = driver.run(cruise_velocity, true, offset_to_left);
+  const ControlResult second = driver.run(cruise_velocity, true, offset_to_left);
+
+  ASSERT_NE(first.mpc.steering, 0.0);
+  const double expected_first = 0.5 * first.mpc.steering;
+  const double expected_second = expected_first + (second.mpc.steering - expected_first) * 0.5;
+  EXPECT_NEAR(first.command_raw.lateral.steering_tire_angle, expected_first, 1e-6);
+  EXPECT_NEAR(second.command_raw.lateral.steering_tire_angle, expected_second, 1e-6);
+}
+
 TEST(MpcController, StopRequestDecreasesVelocityCommandByAMinPerCycle)
 {
   Driver driver(make_default_config(), cruise_velocity);
@@ -222,17 +256,54 @@ TEST(MpcController, MarkersUseFrameOfTrajectory)
   EXPECT_EQ(reference_path_marker.markers.front().header.frame_id, trajectory_frame);
 }
 
-// ---- V2X obstacles ---------------------------------------------------------------------------
-// With the default config (horizon 5, wp_id_offset 2), the horizon of the vehicle at waypoint 2
-// starts at waypoint 4, and the path bounds of step n are those of waypoint 5 + n, in the row of
-// the bounds of e_y_{n+1}.
-constexpr int obstacle_step = 1;  // waypoint 6 (x = 6.0)
-
 // Positions of the variables and the constraint rows of the QP (layout in mpc_qp.hpp).
 QpLayout make_layout(const MpcControllerConfig & config)
 {
   return QpLayout{static_cast<std::size_t>(config.horizon)};
 }
+
+// Creates the controller for the vehicle on the straight path in `map` and runs one cycle.
+ControlResult run_one_cycle(const MpcControllerConfig & config, const OccupancyGridMap & map)
+{
+  const auto trajectory = make_straight_trajectory(cruise_velocity);
+  const auto odometry = make_odometry(vehicle_x, path_y, vehicle_yaw, cruise_velocity);
+  std::optional<MpcController> controller =
+    MpcController::create(config, map, trajectory, odometry, rclcpp::Time(0));
+  return controller->run(odometry, trajectory, rclcpp::Time(control_period_ns), true);
+}
+
+TEST(MpcController, FollowCenterOfDrivableAreaOfConfigSelectsTargetOfLateralPosition)
+{
+  // The road is wider on the right of the path (4 m) than on the left (3 m), so the middle of the
+  // path bounds is not on the path. With follow_center_of_drivable_area the linear cost of e_y_1
+  // is -Q[0] * (middle of its bounds); without it (as in the shipped configs) the target is the
+  // path and the cost is 0.
+  const OccupancyGridMap map = test::make_map(
+    test::large_map_cells, test::large_map_cells,
+    [](double, const double y) { return y >= path_y - 4.05 && y <= path_y + 3.05; });
+  MpcControllerConfig follow_path = make_default_config();
+  follow_path.follow_center_of_drivable_area = false;
+  MpcControllerConfig follow_center = make_default_config();
+  follow_center.follow_center_of_drivable_area = true;
+  const QpLayout layout = make_layout(follow_center);
+  const std::size_t e_y_1 = layout.state(1, StateIndex::e_y);
+  const std::size_t e_y_1_bound_row = layout.bound_row(e_y_1);
+
+  const ControlResult to_path = run_one_cycle(follow_path, map);
+  const ControlResult to_center = run_one_cycle(follow_center, map);
+
+  const QpProblem & problem = to_center.mpc.problem;
+  const double middle = (problem.l[e_y_1_bound_row] + problem.u[e_y_1_bound_row]) / 2;
+  ASSERT_LT(middle, -0.1);
+  EXPECT_DOUBLE_EQ(problem.q[e_y_1], -follow_center.q[0] * middle);
+  EXPECT_DOUBLE_EQ(to_path.mpc.problem.q[e_y_1], 0.0);
+}
+
+// ---- V2X obstacles ---------------------------------------------------------------------------
+// With the default config (horizon 5, wp_id_offset 2), the horizon of the vehicle at waypoint 2
+// starts at waypoint 4, and the path bounds of step n are those of waypoint 5 + n, in the row of
+// the bounds of e_y_{n+1}.
+constexpr int obstacle_step = 1;  // waypoint 6 (x = 6.0)
 
 std::size_t lower_bound_row(const MpcControllerConfig & config, const int step)
 {
@@ -500,6 +571,23 @@ TEST(MpcController, NanVelocityOfOdometryGivesStopCommand)
   driver.run(cruise_velocity);
 
   const ControlResult actual = driver.run(nan);
+
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.speed, 0.0F);
+  EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, static_cast<float>(a_min));
+  EXPECT_TRUE(is_finite(actual.command));
+  EXPECT_EQ(count_messages(actual, LogMessageKind::CommandNotFinite), 1U);
+}
+
+TEST(MpcController, InfiniteCommandGivesStopCommand)
+{
+  // An infinite gain of the low-pass filter (the parameters reject it, the config given here does
+  // not) makes the acceleration command infinite: 0 + (0.7 - 0) x infinity.
+  MpcControllerConfig config = make_default_config();
+  config.accel_low_pass_gain = std::numeric_limits<double>::infinity();
+  Driver driver(config, cruise_velocity);
+  const double stopped = 0.0;
+
+  const ControlResult actual = driver.run(stopped);
 
   EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.speed, 0.0F);
   EXPECT_FLOAT_EQ(actual.command_raw.longitudinal.acceleration, static_cast<float>(a_min));

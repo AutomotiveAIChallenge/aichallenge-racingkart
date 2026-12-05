@@ -22,6 +22,7 @@ constexpr double v_max = 5.555555555555555;                // 20 km/h
 constexpr double max_steering_rate = 0.21354484441732763;  // 0.35 rad/s / 1.639
 constexpr double control_period = 0.025;                   // 40 Hz
 constexpr int wp_id_offset = 2;
+constexpr double r_v = 100000.0;  // weight of the velocity, R[0]
 
 // Vehicle poses relative to the straight path in the band map (bounds at most 2.1 m).
 constexpr int start_wp_id = 2;  // x = 4.0
@@ -47,7 +48,7 @@ MpcParams make_params()
   MpcParams p;
   p.horizon = horizon;
   p.qp.q = {3000000.0, 90000000.0, 100000.0};
-  p.qp.r = {100000.0, 0.0};
+  p.qp.r = {r_v, 100000000.0};
   p.qp.qn = {1000000.0, 1000.0, 10000.0};
   p.qp.v_max = v_max;
   p.qp.kappa_max = std::tan(32.0 * pi / 180.0) / 1.087;
@@ -180,8 +181,8 @@ TEST(Mpc, HorizonOnCircularPathContinuesAcrossSeam)
 
 TEST(Mpc, FullHorizonAfterShortHorizonIsSolved)
 {
-  // The previous solution has only 3 steps; the curvature of its last step is used for the
-  // speed limits of the remaining steps.
+  // The previous solution has only 3 steps. The curvatures predicted from it are extended to
+  // the full horizon, so that the QP of the full horizon can be built.
   Fixture near_end(pose_near_end);
   Fixture on_path(pose_on_path);
   Mpc mpc(make_params());
@@ -384,8 +385,7 @@ TEST(Mpc, UnsolvedCyclesUseNextStepsOfPreviousSolution)
 
 TEST(Mpc, SolutionAfterHorizonOfUnsolvedCyclesIsReported)
 {
-  // After 5 unsolved cycles (the horizon) the previous solution is used up; the next solution is
-  // reported once.
+  // After 5 unsolved cycles (the horizon), the next solution is reported once.
   Fixture solvable(pose_on_path);
   Fixture unsolvable(pose_outside_bounds);
   Mpc mpc(make_params());
@@ -456,6 +456,28 @@ TEST(Mpc, WpIdOffsetIsAppliedOncePerCycle)
   EXPECT_EQ(actual.horizon_start_wp_id, expected_wp_id);
   EXPECT_NEAR(actual.problem.u[e_y_1_bound_row], narrow_wp.ub, 1e-12);
   EXPECT_NEAR(actual.problem.l[e_y_1_bound_row], narrow_wp.lb, 1e-12);
+}
+
+TEST(Mpc, ReferenceOfHorizonStartsWpIdOffsetAheadOfVehicle)
+{
+  // The reference velocity of the path changes from 1 m/s to 3 m/s in the middle (x = 8 m). The
+  // vehicle is at waypoint 8 (x = 7.0), where it is still 1 m/s. The horizon starts wp_id_offset
+  // waypoints ahead, so its step 1 is made for waypoint 11 (3 m/s), not for waypoint 9 (1 m/s):
+  // the linear cost of v_1 is -R[0] * 3.
+  const OccupancyGridMap map = make_band_map();
+  const ReferencePath path = *make_straight_path(map, 1.0, 3.0);
+  VehicleState state;
+  state.pose = Pose2d{waypoint_x(8), path_y, 0.0};
+  state.wp_id = find_closest_waypoint(path, state.pose.x, state.pose.y);
+  ASSERT_EQ(state.wp_id, 8);
+  ASSERT_DOUBLE_EQ(path.get_waypoint(state.wp_id + 1).v_ref, 1.0);
+  ASSERT_DOUBLE_EQ(path.get_waypoint(state.wp_id + wp_id_offset + 1).v_ref, 3.0);
+  Mpc mpc(make_params());
+  const double expected_cost = -r_v * 3.0;
+
+  const MpcResult actual = mpc.compute_control(path, map, state);
+
+  EXPECT_DOUBLE_EQ(actual.problem.q[layout.input(1, InputIndex::v)], expected_cost);
 }
 
 }  // namespace

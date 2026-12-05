@@ -73,8 +73,9 @@ std::optional<ReferencePath> make_tilted_path(const OccupancyGridMap & map)
     map, {path_start_x, path_end_x}, {path_y, end_y}, {1.0, 1.0}, make_straight_path_params());
 }
 
-// The border cells of a step are smoothed with its neighbors when 3 steps on each side are in the
-// horizon: a horizon of 7 starting 3 waypoints before smooths the step of the waypoint.
+// The border cells of a step are smoothed with its neighbors when 3 steps before it and 2 steps
+// after it are in the horizon: a horizon of 7 starting 3 waypoints before (3 steps on each side)
+// smooths the step of the waypoint.
 constexpr int smoothing_horizon = 7;
 constexpr int smoothed_step = 3;
 

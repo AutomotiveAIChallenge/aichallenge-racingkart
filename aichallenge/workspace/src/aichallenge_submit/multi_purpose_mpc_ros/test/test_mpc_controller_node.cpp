@@ -4,6 +4,7 @@
 // Also the unit tests of is_stale(), the input check of the node.
 
 #include "mpc_controller_node.hpp"
+#include "tuning.hpp"
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -199,8 +200,8 @@ private:
 };
 
 // Largest velocity command expected with v_max = 1 m/s [m/s]. OSQP keeps the bounds of the QP only
-// within its tolerance (eps_abs + eps_rel x the largest value of the solution, about 0.016 here),
-// so the command can be a little above v_max.
+// within its tolerance (eps_abs + eps_rel x the largest value of the solution), so the command
+// can be a little above v_max. 5 % is allowed here.
 constexpr float one_meter_per_second_with_tolerance = 1.05F;
 
 // Conditions on the velocity command (the vehicle of the test stands still at the start).
@@ -397,6 +398,86 @@ TEST_F(MpcControllerNodeTest, TuningParametersAreDeclaredWithConfigValues)
   EXPECT_DOUBLE_EQ(node.get_parameter("accel_low_pass_gain").as_double(), 1.0);
   EXPECT_DOUBLE_EQ(node.get_parameter("steer_low_pass_gain").as_double(), 1.0);
   EXPECT_EQ(node.get_parameter("wp_id_offset").as_int(), 2);
+}
+
+// A config in which every tuning parameter has a value different from the others, so that a
+// parameter declared with the value of another one is detected.
+MpcControllerConfig make_config_with_distinct_tuning()
+{
+  MpcControllerConfig config;
+  config.v_max_kmh = 10.5;
+  config.steering_tire_angle_gain_var = 1.1;
+  config.q = {0.01, 0.02, 0.03};
+  config.r = {0.04, 0.05};
+  config.qn = {0.06, 0.07, 0.08};
+  config.ay_max = 3.3;
+  config.accel_low_pass_gain = 0.4;
+  config.steer_low_pass_gain = 0.6;
+  config.wp_id_offset = 7;
+  return config;
+}
+
+TEST_F(MpcControllerNodeTest, EveryTuningParameterIsDeclaredWithItsConfigValue)
+{
+  MpcControllerConfig config = make_config_with_distinct_tuning();
+  rclcpp::Node node("tuning_test");
+
+  declare_tuning_parameters(node, config);
+
+  EXPECT_DOUBLE_EQ(node.get_parameter("v_max").as_double(), 10.5);
+  EXPECT_DOUBLE_EQ(node.get_parameter("steering_tire_angle_gain_var").as_double(), 1.1);
+  EXPECT_DOUBLE_EQ(node.get_parameter("Q0").as_double(), 0.01);
+  EXPECT_DOUBLE_EQ(node.get_parameter("Q1").as_double(), 0.02);
+  EXPECT_DOUBLE_EQ(node.get_parameter("Q2").as_double(), 0.03);
+  EXPECT_DOUBLE_EQ(node.get_parameter("R0").as_double(), 0.04);
+  EXPECT_DOUBLE_EQ(node.get_parameter("R1").as_double(), 0.05);
+  EXPECT_DOUBLE_EQ(node.get_parameter("QN0").as_double(), 0.06);
+  EXPECT_DOUBLE_EQ(node.get_parameter("QN1").as_double(), 0.07);
+  EXPECT_DOUBLE_EQ(node.get_parameter("QN2").as_double(), 0.08);
+  EXPECT_DOUBLE_EQ(node.get_parameter("ay_max").as_double(), 3.3);
+  EXPECT_DOUBLE_EQ(node.get_parameter("accel_low_pass_gain").as_double(), 0.4);
+  EXPECT_DOUBLE_EQ(node.get_parameter("steer_low_pass_gain").as_double(), 0.6);
+  EXPECT_EQ(node.get_parameter("wp_id_offset").as_int(), 7);
+}
+
+TEST_F(MpcControllerNodeTest, StartupValueOfEveryTuningParameterIsWrittenToConfig)
+{
+  // The values given at startup (as with <param> in a launch file) replace those of the config,
+  // which the controller is created from.
+  MpcControllerConfig config = make_config_with_distinct_tuning();
+  const std::vector<rclcpp::Parameter> startup_values{
+    {"v_max", 20.5},
+    {"steering_tire_angle_gain_var", 2.1},
+    {"Q0", 1.01},
+    {"Q1", 1.02},
+    {"Q2", 1.03},
+    {"R0", 1.04},
+    {"R1", 1.05},
+    {"QN0", 1.06},
+    {"QN1", 1.07},
+    {"QN2", 1.08},
+    {"ay_max", 4.3},
+    {"accel_low_pass_gain", 0.5},
+    {"steer_low_pass_gain", 0.7},
+    {"wp_id_offset", 8}};
+  rclcpp::Node node("tuning_test", rclcpp::NodeOptions().parameter_overrides(startup_values));
+
+  declare_tuning_parameters(node, config);
+
+  EXPECT_DOUBLE_EQ(config.v_max_kmh, 20.5);
+  EXPECT_DOUBLE_EQ(config.steering_tire_angle_gain_var, 2.1);
+  EXPECT_DOUBLE_EQ(config.q[0], 1.01);
+  EXPECT_DOUBLE_EQ(config.q[1], 1.02);
+  EXPECT_DOUBLE_EQ(config.q[2], 1.03);
+  EXPECT_DOUBLE_EQ(config.r[0], 1.04);
+  EXPECT_DOUBLE_EQ(config.r[1], 1.05);
+  EXPECT_DOUBLE_EQ(config.qn[0], 1.06);
+  EXPECT_DOUBLE_EQ(config.qn[1], 1.07);
+  EXPECT_DOUBLE_EQ(config.qn[2], 1.08);
+  EXPECT_DOUBLE_EQ(config.ay_max, 4.3);
+  EXPECT_DOUBLE_EQ(config.accel_low_pass_gain, 0.5);
+  EXPECT_DOUBLE_EQ(config.steer_low_pass_gain, 0.7);
+  EXPECT_EQ(config.wp_id_offset, 8);
 }
 
 TEST_F(MpcControllerNodeTest, ValueOfAnotherTypeIsRejected)
