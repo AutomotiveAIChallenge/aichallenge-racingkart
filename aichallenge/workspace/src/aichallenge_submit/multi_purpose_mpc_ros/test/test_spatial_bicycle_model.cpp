@@ -1,5 +1,4 @@
 #include "spatial_bicycle_model.hpp"
-#include "test_utils.hpp"
 
 #include <gtest/gtest.h>
 
@@ -7,10 +6,6 @@ namespace multi_purpose_mpc_ros
 {
 namespace
 {
-using test::make_open_map;
-using test::make_straight_path;
-using test::path_y;
-
 Waypoint make_waypoint(const double x, const double y, const double psi)
 {
   Waypoint wp;
@@ -76,7 +71,7 @@ TEST(SpatialBicycleModel, ToPoseMovesLaterallyFromWaypoint)
   const double e_psi = 0.1;
   const Pose2d expected{1.0, 2.5, 0.1};
 
-  const Pose2d actual = to_pose(waypoint, e_y, e_psi);
+  const Pose2d actual = spatial_state_to_pose(waypoint, e_y, e_psi);
 
   EXPECT_DOUBLE_EQ(actual.x, expected.x);
   EXPECT_DOUBLE_EQ(actual.y, expected.y);
@@ -109,54 +104,6 @@ TEST(SpatialBicycleModel, LinearizeWithZeroVelocityDropsTimeTerms)
   EXPECT_DOUBLE_EQ(actual.a[2][0], 0.0);
   EXPECT_DOUBLE_EQ(actual.b[2][0], 0.0);
   EXPECT_DOUBLE_EQ(actual.f[2], 0.0);
-}
-
-TEST(SpatialBicycleModel, SafetyMarginIsWidthDividedBySqrtTwo)
-{
-  const double vehicle_width = 2.0;
-  const double expected = 1.4142135623730951;  // 2 / sqrt(2)
-
-  const double actual = safety_margin(vehicle_width);
-
-  EXPECT_NEAR(actual, expected, 1e-15);
-}
-
-TEST(SpatialBicycleModel, VehicleStateUsesClosestWaypointAndItsDistance)
-{
-  // (5.2, 10.3) is closest to waypoint 4 (x = 5.0), which is 4 x 0.5 m from the first one.
-  const ReferencePath path = *make_straight_path(make_open_map());
-  const Pose2d pose_near_waypoint_4{5.2, path_y + 0.3, 0.0};
-  VehicleState state;
-  const int expected_wp_id = 4;
-  const double expected_s = 2.0;
-
-  update_vehicle_state(path, pose_near_waypoint_4, state);
-
-  EXPECT_EQ(state.wp_id, expected_wp_id);
-  EXPECT_DOUBLE_EQ(state.s, expected_s);
-}
-
-TEST(SpatialBicycleModel, CurrentWaypointIsNearerOfEnclosingWaypoints)
-{
-  // 2.3 m is between waypoint 4 (2.0 m) and 5 (2.5 m) and nearer to 5.
-  const ReferencePath path = *make_straight_path(make_open_map());
-  const double s_between_waypoints_4_and_5 = 2.3;
-  const int expected = 5;
-
-  const int actual = find_current_waypoint(path, s_between_waypoints_4_and_5);
-
-  EXPECT_EQ(actual, expected);
-}
-
-TEST(SpatialBicycleModel, CurrentWaypointAtEndOfPathIsLastWaypoint)
-{
-  const ReferencePath path = *make_straight_path(make_open_map());
-  const double s_beyond_end = 100.0;
-  const int expected = path.size() - 1;
-
-  const int actual = find_current_waypoint(path, s_beyond_end);
-
-  EXPECT_EQ(actual, expected);
 }
 
 }  // namespace

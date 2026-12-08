@@ -1,6 +1,9 @@
 #ifndef V2X_VEHICLE_TRACKER_HPP_
 #define V2X_VEHICLE_TRACKER_HPP_
 
+// Tracker of the V2X vehicles (core): velocity from the latest two samples and constant-velocity
+// predictions, turned into obstacles.
+
 #include "geometry.hpp"
 #include "log_message.hpp"
 #include "occupancy_grid_map.hpp"
@@ -16,8 +19,7 @@
 namespace multi_purpose_mpc_ros
 {
 
-// Velocity of each V2X vehicle from its latest two samples, and constant-velocity predictions
-// (V2XVehicleTracker in Python).
+// Velocity of each V2X vehicle from its latest two samples, and constant-velocity predictions.
 class V2xVehicleTracker
 {
 public:
@@ -29,7 +31,7 @@ public:
   // Predicted positions at the given times for the vehicles in the latest message, in the order
   // of the message.
   std::vector<std::pair<std::string, std::vector<Point2d>>> predict_all(
-    const std::vector<double> & t_samples) const;
+    const std::vector<double> & prediction_times) const;
 
 private:
   struct Sample

@@ -1,6 +1,9 @@
 #ifndef EXECUTION_STATS_HPP_
 #define EXECUTION_STATS_HPP_
 
+// Statistics of the control period and the processing time (node layer, no ROS). The node
+// records them and logs the report when use_stats is set.
+
 #include <chrono>
 #include <deque>
 #include <map>
@@ -11,8 +14,7 @@
 namespace multi_purpose_mpc_ros
 {
 
-// Control period and processing time statistics over a sliding window
-// (ExecutionStats in execution_stats.py).
+// Control period and processing time statistics over a sliding window.
 class ExecutionStats
 {
 public:

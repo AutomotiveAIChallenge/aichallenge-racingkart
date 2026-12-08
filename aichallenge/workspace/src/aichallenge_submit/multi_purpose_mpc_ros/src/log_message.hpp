@@ -1,6 +1,8 @@
 #ifndef LOG_MESSAGE_HPP_
 #define LOG_MESSAGE_HPP_
 
+// Log messages that the core returns instead of logging; MpcControllerNode writes them.
+
 #include <string>
 
 namespace multi_purpose_mpc_ros
@@ -19,9 +21,11 @@ enum class LogMessageKind {
   InfeasiblePath,
   V2xPositionJump,
   V2xVelocityTooHigh,
+  QpSolverFailed,
+  QpSolutionInaccurate,
+  CommandNotFinite,
 };
 
-// Message printed by the Python implementation, returned to the caller instead of being logged.
 struct LogMessage
 {
   LogMessageKind kind{};

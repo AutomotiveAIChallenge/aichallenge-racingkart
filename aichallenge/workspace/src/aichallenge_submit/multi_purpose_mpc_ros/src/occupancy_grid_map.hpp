@@ -1,6 +1,9 @@
 #ifndef OCCUPANCY_GRID_MAP_HPP_
 #define OCCUPANCY_GRID_MAP_HPP_
 
+// Occupancy grid map (core): binarization of the PGM image, coordinate conversion and the
+// circular obstacles drawn on it.
+
 #include "geometry.hpp"
 
 #include <cstdint>
@@ -14,7 +17,7 @@ struct OccupancyGridMapParams
   double resolution{0.1};        // [m/px]
   double origin_x{0.0};          // x of the bottom-left corner [m]
   double origin_y{0.0};          // y of the bottom-left corner [m]
-  double occupied_thresh{0.65};  // compared with the raw pixel values as in the Python version
+  double occupied_thresh{0.65};  // a pixel is free when its raw value (0-255) is this or more
 };
 
 struct Obstacle
@@ -33,9 +36,9 @@ public:
     const std::vector<std::uint8_t> & image, int width, int height,
     const OccupancyGridMapParams & params);
 
-  // World to map (w2m in Python). The result is clipped to the map.
+  // Cell of the map at the world position (x, y) [m]. The result is clipped to the map.
   Cell world_to_map(double x, double y) const;
-  // Map to world (m2w in Python). Returns the cell center.
+  // World position [m] of the center of the cell (dx: column, dy: row).
   Point2d map_to_world(double dx, double dy) const;
 
   bool is_free(int x, int y) const { return data_[index(x, y)] == 1; }
@@ -62,8 +65,8 @@ private:
   std::vector<std::int8_t> data_backup_;
 };
 
-// Binarizes the image and fills small holes. Same as Map.process_map() in Python
-// (skimage.morphology.remove_small_holes with area_threshold=5 and 8-connectivity).
+// Binarizes the image (1: free, 0: occupied) and fills small holes: a group of fewer than 5
+// occupied cells that touch each other (also diagonally) becomes free.
 std::vector<std::int8_t> process_map(
   const std::vector<std::uint8_t> & image, int width, int height, double occupied_thresh);
 

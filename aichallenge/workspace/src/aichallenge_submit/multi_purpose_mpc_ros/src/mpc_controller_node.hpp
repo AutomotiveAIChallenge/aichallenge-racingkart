@@ -1,11 +1,16 @@
 #ifndef MPC_CONTROLLER_NODE_HPP_
 #define MPC_CONTROLLER_NODE_HPP_
 
+// ROS 2 node of the MPC controller (node layer): subscriptions, timer, publishers, parameters
+// and the logs of the messages returned by the core.
+
 #include "config_loader.hpp"
 #include "execution_stats.hpp"
 #include "log_message.hpp"
 #include "mpc_controller.hpp"
+#include "mpc_controller_config.hpp"
 #include "occupancy_grid_map.hpp"
+#include "tuning.hpp"
 
 #include <rclcpp/rclcpp.hpp>
 
@@ -25,8 +30,11 @@
 namespace multi_purpose_mpc_ros
 {
 
+// True when the header stamp of an input is more than timeout [s] older than now.
+bool is_stale(const rclcpp::Time & stamp, const rclcpp::Time & now, double timeout);
+
 // ROS 2 node of the MPC controller: receives the inputs, runs MpcController on a timer and
-// publishes the commands. Same interface as the Python node (mpc_controller.py).
+// publishes the commands.
 class MpcControllerNode : public rclcpp::Node
 {
 public:
@@ -39,7 +47,6 @@ private:
   using V2XVehiclePositionArray = v2x_msgs::msg::V2XVehiclePositionArray;
   using MarkerArray = visualization_msgs::msg::MarkerArray;
 
-  void declare_tuning_parameters();
   rcl_interfaces::msg::SetParametersResult on_parameters(
     const std::vector<rclcpp::Parameter> & parameters);
   void create_publishers_and_subscriptions();
@@ -58,6 +65,7 @@ private:
   std::string config_path_;
   LoadedConfig config_;
   bool use_stats_{false};
+  // Map read at startup, kept until the controller is created with a copy of it.
   std::optional<OccupancyGridMap> map_;
   std::optional<MpcController> controller_;
 

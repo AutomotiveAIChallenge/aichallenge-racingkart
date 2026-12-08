@@ -3,21 +3,17 @@
 #include <osqp.h>
 
 #include <algorithm>
-#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace multi_purpose_mpc_ros
 {
 namespace
 {
-struct WorkspaceDeleter
-{
-  void operator()(OSQPWorkspace * work) const { osqp_cleanup(work); }
-};
-using WorkspacePtr = std::unique_ptr<OSQPWorkspace, WorkspaceDeleter>;
-
-// Non-owning OSQP view of a CscMatrix. OSQP copies the data in osqp_setup.
+// A CscMatrix converted to the types of OSQP (c_float, c_int). `matrix` points to the vectors of
+// this object. OSQP copies the data in osqp_setup.
 struct CscView
 {
   explicit CscView(const CscMatrix & m)
@@ -66,7 +62,7 @@ CscMatrix make_csc_matrix(const int rows, const int cols, std::vector<MatrixEntr
       throw std::out_of_range("matrix entry is out of range");
     }
     if (k > 0 && entries[k - 1].row == e.row && entries[k - 1].col == e.col) {
-      // Duplicate entry: sum it like scipy does.
+      // Another entry at the same row and column: add it to the value.
       m.values.back() += e.value;
       continue;
     }
@@ -80,7 +76,7 @@ CscMatrix make_csc_matrix(const int rows, const int cols, std::vector<MatrixEntr
   return m;
 }
 
-QpSolution solve_qp(const QpProblem & problem)
+QpSolution solve_qp(const QpProblem & problem, const std::optional<int> & max_iterations)
 {
   CscView p(problem.p);
   CscView a(problem.a);
@@ -106,26 +102,39 @@ QpSolution solve_qp(const QpProblem & problem)
   OSQPSettings settings{};
   osqp_set_default_settings(&settings);
   settings.verbose = 0;
-
-  OSQPWorkspace * raw_work = nullptr;
-  if (osqp_setup(&raw_work, &data, &settings) != 0) {
-    if (raw_work != nullptr) {
-      osqp_cleanup(raw_work);
-    }
-    throw std::runtime_error("OSQP setup error");
-  }
-  const WorkspacePtr work(raw_work);
-  if (osqp_solve(work.get()) != 0) {
-    throw std::runtime_error("OSQP solve error");
+  if (max_iterations) {
+    settings.max_iter = *max_iterations;
   }
 
   QpSolution solution;
+  // osqp_setup() allocates the workspace of OSQP. It is freed with osqp_cleanup() before each
+  // return below.
+  OSQPWorkspace * work = nullptr;
+  const c_int setup_error = osqp_setup(&work, &data, &settings);
+  if (setup_error != 0) {
+    solution.failed = true;
+    solution.status_text = "OSQP setup error " + std::to_string(setup_error);
+    if (work != nullptr) {
+      osqp_cleanup(work);
+    }
+    return solution;
+  }
+  const c_int solve_error = osqp_solve(work);
+  if (solve_error != 0) {
+    solution.failed = true;
+    solution.status_text = "OSQP solve error " + std::to_string(solve_error);
+    osqp_cleanup(work);
+    return solution;
+  }
+
   solution.status = static_cast<int>(work->info->status_val);
   solution.status_text = work->info->status;
   solution.has_solution = has_solution(work->info->status_val);
+  solution.inaccurate = solution.has_solution && work->info->status_val != OSQP_SOLVED;
   if (solution.has_solution) {
     solution.x.assign(work->solution->x, work->solution->x + data.n);
   }
+  osqp_cleanup(work);
   return solution;
 }
 

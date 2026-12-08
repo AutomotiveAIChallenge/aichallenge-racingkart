@@ -15,21 +15,21 @@ const Point2d rising_line_end{1.0, 1.0};
 const Point2d falling_line_start{0.0, 2.0};
 const Point2d falling_line_end{2.0, 0.0};
 
-TEST(Geometry, PythonModReturnsValueWithSignOfDivisor)
+TEST(Geometry, PositiveModOfNegativeDividendIsPositive)
 {
-  // numpy.mod(-1, 3) == 2 and numpy.mod(1, -3) == -2.
+  // -1 mod 3 is 2 (std::fmod and % give -1).
   const double negative_dividend = -1.0;
-  const double positive_dividend = 1.0;
-  const double positive_divisor = 3.0;
-  const double negative_divisor = -3.0;
-  const double expected_with_positive_divisor = 2.0;
-  const double expected_with_negative_divisor = -2.0;
+  const int negative_index = -1;
+  const double divisor = 3.0;
+  const int size = 3;
+  const double expected = 2.0;
+  const int expected_index = 2;
 
-  const double actual_with_positive_divisor = python_mod(negative_dividend, positive_divisor);
-  const double actual_with_negative_divisor = python_mod(positive_dividend, negative_divisor);
+  const double actual = positive_mod(negative_dividend, divisor);
+  const int actual_index = positive_mod(negative_index, size);
 
-  EXPECT_DOUBLE_EQ(actual_with_positive_divisor, expected_with_positive_divisor);
-  EXPECT_DOUBLE_EQ(actual_with_negative_divisor, expected_with_negative_divisor);
+  EXPECT_DOUBLE_EQ(actual, expected);
+  EXPECT_EQ(actual_index, expected_index);
 }
 
 TEST(Geometry, NormalizeAngleMapsPiToMinusPi)
@@ -153,28 +153,6 @@ TEST(Geometry, CalculateIntersectionWithVerticalLineIsNullopt)
     vertical_line_start, vertical_line_end, falling_line_start, falling_line_end);
 
   EXPECT_FALSE(actual.has_value());
-}
-
-TEST(Geometry, NumpySumOfFewValuesIsSequentialSum)
-{
-  const std::vector<double> values{0.5, 0.25, 0.25};
-  const double expected = 1.0;
-
-  const double actual = numpy_sum(values.data(), values.size());
-
-  EXPECT_DOUBLE_EQ(actual, expected);
-}
-
-TEST(Geometry, NumpySumOfEightValuesUsesPairwiseOrder)
-{
-  // Pairwise: ((1e16 + 1) + (1 + 1)) + ((1 + 1) + (1 + 1)) = (1e16 + 2) + 4 = 1e16 + 6.
-  // A sequential sum would give 1e16 because each 1e16 + 1 rounds back to 1e16.
-  const std::vector<double> large_value_and_ones{1e16, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
-  const double expected = 1e16 + 6.0;
-
-  const double actual = numpy_sum(large_value_and_ones.data(), large_value_and_ones.size());
-
-  EXPECT_DOUBLE_EQ(actual, expected);
 }
 
 }  // namespace

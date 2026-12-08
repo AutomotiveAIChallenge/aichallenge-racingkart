@@ -4,6 +4,7 @@
 
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace multi_purpose_mpc_ros
@@ -62,8 +63,22 @@ TEST(OsqpSolver, SolvesBoxConstrainedQuadratic)
   const QpSolution actual = solve_qp(problem);
 
   ASSERT_TRUE(actual.has_solution);
+  EXPECT_FALSE(actual.inaccurate);
   ASSERT_EQ(actual.x.size(), 1U);
   EXPECT_NEAR(actual.x[0], expected_x, 1e-3);
+}
+
+TEST(OsqpSolver, SolutionWithoutConvergenceIsReturnedAsInaccurate)
+{
+  // One iteration is not enough to converge; the iterate is returned as the solution.
+  const QpProblem problem = make_one_variable_problem(single_constraint_on_x, {0.0}, {0.5});
+  const int max_iterations = 1;
+
+  const QpSolution actual = solve_qp(problem, max_iterations);
+
+  ASSERT_TRUE(actual.has_solution);
+  EXPECT_TRUE(actual.inaccurate);
+  EXPECT_EQ(actual.x.size(), 1U);
 }
 
 TEST(OsqpSolver, PrimalInfeasibleProblemHasNoSolution)
@@ -78,11 +93,17 @@ TEST(OsqpSolver, PrimalInfeasibleProblemHasNoSolution)
   EXPECT_TRUE(actual.x.empty());
 }
 
-TEST(OsqpSolver, LowerBoundAboveUpperBoundThrows)
+TEST(OsqpSolver, LowerBoundAboveUpperBoundIsReturnedAsFailure)
 {
+  // OSQP rejects l > u in the setup; the failure is returned instead of being thrown.
   const QpProblem problem = make_one_variable_problem(single_constraint_on_x, {1.0}, {0.0});
 
-  EXPECT_THROW(solve_qp(problem), std::runtime_error);
+  const QpSolution actual = solve_qp(problem);
+
+  EXPECT_TRUE(actual.failed);
+  EXPECT_FALSE(actual.has_solution);
+  EXPECT_TRUE(actual.x.empty());
+  EXPECT_NE(actual.status_text.find("setup"), std::string::npos);
 }
 
 }  // namespace
