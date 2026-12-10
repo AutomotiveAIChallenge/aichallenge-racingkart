@@ -8,7 +8,7 @@
   <!-- true (default): C++ implementation (mpc_controller_node), false: Python implementation -->
   <arg name="use_cpp_mpc" default="true"/>
 
-  <node pkg="multi_purpose_mpc_ros" exec="run_mpc_controller.bash" unless="$(var use_cpp_mpc)"
+  <node pkg="multi_purpose_mpc_ros" exec="mpc_controller" unless="$(var use_cpp_mpc)"
         name="mpc_controller" output="screen"
         args="--config_path $(find-pkg-share multi_purpose_mpc_ros)/config/$(var config_file)">
     <param name="use_sim_time" value="$(var use_sim_time)"/>

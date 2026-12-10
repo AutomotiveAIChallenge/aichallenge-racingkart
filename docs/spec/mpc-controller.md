@@ -21,7 +21,7 @@
 | 実装 | 起動するもの | config の渡し方 | 位置づけ |
 |---|---|---|---|
 | C++ 版（既定） | `mpc_controller_node`（composable node `multi_purpose_mpc_ros::MpcControllerNode`） | ROS パラメータ `config_path` | 既定の実装 |
-| Python 版（`use_cpp_mpc:=false`） | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 | 移植元 |
+| Python 版（`use_cpp_mpc:=false`） | `mpc_controller`（Python スクリプト） | `--config_path` 引数 | 移植元 |
 
 C++ 版は Python 版と同じ結果を出すように移植し、その後、既知の問題の一部を C++ 版だけで直した（[既知の問題](#既知の問題)）。ノード名、トピック、config ファイル、ROS パラメータは両方で同じ。違いは [Python 版との違い](#python-版との違い) にまとめた。移植した時点の C++ 版から変えた点の一覧は、最後の [C++ 移植後のリファクタリングで変わったもの](#c-移植後のリファクタリングで変わったもの) にある。
 
@@ -29,7 +29,7 @@ C++ 版は Python 版と同じ結果を出すように移植し、その後、�
 
 ```txt
 multi_purpose_mpc_ros/
-├── CMakeLists.txt            # C++ のビルド、Python パッケージの install と venv 作成
+├── CMakeLists.txt            # C++ のビルド、Python パッケージとスクリプトの install
 ├── package.xml
 ├── README.md
 ├── config/
@@ -68,10 +68,7 @@ multi_purpose_mpc_ros/
 │       ├── map.py            # OGM の読み込みと障害物の描き込み（Map, Obstacle）
 │       └── utils.py          # 単位変換
 ├── scripts/                  # Python 版の起動
-│   ├── run_mpc_controller.bash  # venv を有効化して mpc_controller を起動（launch から呼ばれる）
-│   └── mpc_controller           # main: 引数解析・ノード生成・制御ループ実行・終了時の停止処理
-├── resources/
-│   └── requirements.txt      # venv に入れる Python 依存
+│   └── mpc_controller           # main: 引数解析・ノード生成・制御ループ実行・終了時の停止処理（launch から呼ばれる）
 └── test/
     ├── test_<クラス名>.cpp            # C++ 版の単体テスト
     ├── test_closed_loop.cpp           # Mpc と簡単な車両モデルの閉ループのテスト
