@@ -66,7 +66,7 @@ multi_purpose_mpc_ros/
 │       ├── reference_path.py # 参照パス・走行可能幅・経路制約（ReferencePath）
 │       ├── spatial_bicycle_models.py  # 空間ベースのバイシクルモデル（BicycleModel）
 │       ├── map.py            # OGM の読み込みと障害物の描き込み（Map, Obstacle）
-│       └── utils.py          # 単位変換
+│       └── utils.py          # 単位変換、OSQP の求解（`solve_osqp`。解がないときの解を None にそろえる）
 ├── scripts/                  # Python 版の起動
 │   └── mpc_controller           # main: 引数解析・ノード生成・制御ループ実行・終了時の停止処理（launch から呼ばれる）
 └── test/
@@ -323,7 +323,7 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 
 1. 解けなかった場合（infeasible）、安全マージンを 4/5, 3/5, … , 0 倍に緩めて最大 5 回解き直す。Python 版は、解けても曲率列に 0 が含まれる場合に解き直す（[既知の問題](#既知の問題)）。
 2. 曲率を舵角に換算し、先頭の舵角を前回指令から `steer_rate_max`（ゲイン換算後）× Ts の範囲にクリップする。
-3. 解き直しても解けなかった場合（OSQP のステータスが infeasible。Python 版では `dec.x` が None になり `TypeError` で検出する）は、前回解の次ステップの入力を使う。それを使い切ると速度・舵角 0 を出す。C++ 版は、OSQP の setup や solve が失敗した場合（行列の NaN、l > u など）も同じように扱い、その周期に 1 回 WARN を出す。
+3. 解き直しても解けなかった場合（OSQP のステータスが infeasible。Python 版では解が None になり `TypeError` で検出する。osqp 1.x は解がないときに 2143289344.0 で埋めた解を返す（OSQP の `OSQP_NAN` が NaN になっていない。[osqp#242](https://github.com/osqp/osqp/issues/242)）ので、`solve_osqp()` が None にそろえる）は、前回解の次ステップの入力を使う。それを使い切ると速度・舵角 0 を出す。C++ 版は、OSQP の setup や solve が失敗した場合（行列の NaN、l > u など）も同じように扱い、その周期に 1 回 WARN を出す。
 4. OSQP が収束しないまま返した解（ステータスが `solved` 以外で infeasible でもないもの。既定の反復回数の上限 4000 回に達した `solved inaccurate` など）は、解としてそのまま使う。C++ 版は、その周期に WARN を出す（`QpSolution::inaccurate`。[既知の問題](#既知の問題)）。
 5. 車両の位置が NaN のときは、OSQP は失敗にならず（ステータスは `solved`）、解の舵角が NaN になる。C++ 版は、`Mpc` の外（`MpcController::shape_command`）で指令を検査し、NaN や無限大なら停止指令に置き換える（上の「1 制御周期」の表の 8）。
 
