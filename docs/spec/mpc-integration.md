@@ -185,9 +185,7 @@ make autoware-build
 ```
 
 ビルドで行われること（`multi_purpose_mpc_ros`）:
-- Python venv の作成（`/usr/bin/python3 -m venv`）
-- `requirements.txt` からの pip install（`numpy`, `matplotlib`, `osqp`, `scikit-image`, `PyYAML`）
-- スクリプトとデータの install
+- Python パッケージ、スクリプトとデータの install
 - C++ 版のコアライブラリとノード `mpc_controller_node` のビルド
 
 ### Python 版と C++ 版の切り替え
@@ -197,7 +195,7 @@ make autoware-build
 | `use_cpp_mpc` | 起動するもの | config の渡し方 |
 |---|---|---|
 | `true`（既定） | `mpc_controller_node`（C++） | ROS パラメータ `config_path` |
-| `false` | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 |
+| `false` | `mpc_controller`（Python スクリプト） | `--config_path` 引数 |
 
 `reference.launch.xml` からは渡していないので、Python 版で走らせるときは `mpc.launch.xml` の `use_cpp_mpc` の既定値を `false` にする。C++ 版の設計と Python 版との違いは [mpc-controller.md](mpc-controller.md) を参照。
 
@@ -336,9 +334,14 @@ data/
 
 MPC は計算負荷が高いため 40Hz は妥当。問題があれば `control_rate` を調整できる。
 
-### Python venv
+### Python 版の依存
 
-MPC パッケージは CMakeLists.txt 内で Python 仮想環境を作成する（`execute_process` で `/usr/bin/python3 -m venv` + `pip install`）。Docker ビルド内で完結するため追加設定は不要だが、ビルド時間が増加する点に注意。
+Python 版はコンテナの Python で動かす。使うパッケージはコンテナに入っているものを使う。
+
+- numpy、scipy、osqp、matplotlib、Pillow、PyYAML：Autoware のベースイメージに入っている
+- scikit-image：ベースイメージにないので、`packages.txt` で apt の `python3-skimage` を入れる
+
+`package.xml` には rosdep のキーがあるものを `exec_depend` で書いてある（osqp は rosdep のキーがないので書いておらず、ルートの `requirements.txt` に `osqp>=1.0` と書いてある）。`exec_depend` は依存を示すためのもので、パッケージはイメージ（ベースイメージと `packages.txt`）で入れる。評価用イメージも `rosdep install` を実行するが、apt のパッケージ一覧を消してあるので、apt で新しく入れることはできない。
 
 ### 障害物回避
 
@@ -374,4 +377,4 @@ ros2 launch aichallenge_submit_launch mpc.launch.xml use_obstacle_avoidance:=tru
 | 経路参照 | MPC / Pure Pursuit ともに `simple_trajectory_generator` |
 | MPC 起動方式 | `<include control/mpc.launch.xml>` 経由（インライン node ではない） |
 | パッケージ配置 | `aichallenge_submit/` 配下に統合済み（追加作業不要） |
-| ビルド注意 | Python venv 作成（pip install）によるビルド時間増加 |
+| Python 版の依存 | コンテナの Python を使う。scikit-image は `packages.txt` で入れる |

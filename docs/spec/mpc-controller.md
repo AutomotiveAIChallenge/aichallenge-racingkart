@@ -21,7 +21,7 @@
 | 実装 | 起動するもの | config の渡し方 | 位置づけ |
 |---|---|---|---|
 | C++ 版（既定） | `mpc_controller_node`（composable node `multi_purpose_mpc_ros::MpcControllerNode`） | ROS パラメータ `config_path` | 既定の実装 |
-| Python 版（`use_cpp_mpc:=false`） | `run_mpc_controller.bash`（venv の Python） | `--config_path` 引数 | 移植元 |
+| Python 版（`use_cpp_mpc:=false`） | `mpc_controller`（Python スクリプト） | `--config_path` 引数 | 移植元 |
 
 C++ 版は Python 版と同じ結果を出すように移植し、その後、既知の問題の一部を C++ 版だけで直した（[既知の問題](#既知の問題)）。ノード名、トピック、config ファイル、ROS パラメータは両方で同じ。違いは [Python 版との違い](#python-版との違い) にまとめた。移植した時点の C++ 版から変えた点の一覧は、最後の [C++ 移植後のリファクタリングで変わったもの](#c-移植後のリファクタリングで変わったもの) にある。
 
@@ -29,7 +29,7 @@ C++ 版は Python 版と同じ結果を出すように移植し、その後、�
 
 ```txt
 multi_purpose_mpc_ros/
-├── CMakeLists.txt            # C++ のビルド、Python パッケージの install と venv 作成
+├── CMakeLists.txt            # C++ のビルド、Python パッケージとスクリプトの install
 ├── package.xml
 ├── README.md
 ├── config/
@@ -66,12 +66,9 @@ multi_purpose_mpc_ros/
 │       ├── reference_path.py # 参照パス・走行可能幅・経路制約（ReferencePath）
 │       ├── spatial_bicycle_models.py  # 空間ベースのバイシクルモデル（BicycleModel）
 │       ├── map.py            # OGM の読み込みと障害物の描き込み（Map, Obstacle）
-│       └── utils.py          # 単位変換
+│       └── utils.py          # 単位変換、OSQP の求解（`solve_osqp`。解がないときの解を None にそろえる）
 ├── scripts/                  # Python 版の起動
-│   ├── run_mpc_controller.bash  # venv を有効化して mpc_controller を起動（launch から呼ばれる）
-│   └── mpc_controller           # main: 引数解析・ノード生成・制御ループ実行・終了時の停止処理
-├── resources/
-│   └── requirements.txt      # venv に入れる Python 依存
+│   └── mpc_controller           # main: 引数解析・ノード生成・制御ループ実行・終了時の停止処理（launch から呼ばれる）
 └── test/
     ├── test_<クラス名>.cpp            # C++ 版の単体テスト
     ├── test_closed_loop.cpp           # Mpc と簡単な車両モデルの閉ループのテスト
@@ -326,7 +323,7 @@ C++ 版の `build_qp()`（`mpc_qp.cpp`）と Python 版の `MPC._init_problem()`
 
 1. 解けなかった場合（infeasible）、安全マージンを 4/5, 3/5, … , 0 倍に緩めて最大 5 回解き直す。Python 版は、解けても曲率列に 0 が含まれる場合に解き直す（[既知の問題](#既知の問題)）。
 2. 曲率を舵角に換算し、先頭の舵角を前回指令から `steer_rate_max`（ゲイン換算後）× Ts の範囲にクリップする。
-3. 解き直しても解けなかった場合（OSQP のステータスが infeasible。Python 版では `dec.x` が None になり `TypeError` で検出する）は、前回解の次ステップの入力を使う。それを使い切ると速度・舵角 0 を出す。C++ 版は、OSQP の setup や solve が失敗した場合（行列の NaN、l > u など）も同じように扱い、その周期に 1 回 WARN を出す。
+3. 解き直しても解けなかった場合（OSQP のステータスが infeasible。Python 版では解が None になり `TypeError` で検出する。osqp 1.x は解がないときに 2143289344.0 で埋めた解を返す（OSQP の `OSQP_NAN` が NaN になっていない。[osqp#242](https://github.com/osqp/osqp/issues/242)）ので、`solve_osqp()` が None にそろえる）は、前回解の次ステップの入力を使う。それを使い切ると速度・舵角 0 を出す。C++ 版は、OSQP の setup や solve が失敗した場合（行列の NaN、l > u など）も同じように扱い、その周期に 1 回 WARN を出す。
 4. OSQP が収束しないまま返した解（ステータスが `solved` 以外で infeasible でもないもの。既定の反復回数の上限 4000 回に達した `solved inaccurate` など）は、解としてそのまま使う。C++ 版は、その周期に WARN を出す（`QpSolution::inaccurate`。[既知の問題](#既知の問題)）。
 5. 車両の位置が NaN のときは、OSQP は失敗にならず（ステータスは `solved`）、解の舵角が NaN になる。C++ 版は、`Mpc` の外（`MpcController::shape_command`）で指令を検査し、NaN や無限大なら停止指令に置き換える（上の「1 制御周期」の表の 8）。
 

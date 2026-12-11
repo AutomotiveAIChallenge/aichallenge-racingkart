@@ -3,6 +3,8 @@ import numpy as np
 import osqp
 from scipy import sparse
 
+from multi_purpose_mpc_ros.core.utils import solve_osqp
+
 
 ##################
 # MPC Controller #
@@ -243,16 +245,16 @@ class MPC:
         self._init_problem(N, self.model.safety_margin)
 
         try:
-            dec = self.optimizer.solve()
-            control_signals = np.array(dec.x[-N*nu:])
+            dec_x = solve_osqp(self.optimizer)
+            control_signals = np.array(dec_x[-N*nu:])
             use_control_signals = control_signals[1::2]
 
             if not np.all(use_control_signals):
                 for i in range(1, 6):
                     relaxed_safety_margin = self.model.safety_margin * ((5-i) / 5.0)
                     self._init_problem(N, relaxed_safety_margin)
-                    dec = self.optimizer.solve()
-                    control_signals = np.array(dec.x[-N*nu:])
+                    dec_x = solve_osqp(self.optimizer)
+                    control_signals = np.array(dec_x[-N*nu:])
                     use_control_signals = control_signals[1::2]
 
                     if self.infeasibility_counter == 0 and np.all(use_control_signals):
@@ -276,7 +278,7 @@ class MPC:
 
             # 予測の更新
             self.current_control = control_signals
-            x = np.reshape(dec.x[:(N+1)*nx], (N+1, nx))
+            x = np.reshape(dec_x[:(N+1)*nx], (N+1, nx))
             self.current_prediction = self.update_prediction(x, N)
 
             u = np.array([v, delta])

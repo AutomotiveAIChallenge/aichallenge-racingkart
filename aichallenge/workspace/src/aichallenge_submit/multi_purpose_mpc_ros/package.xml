@@ -25,6 +25,16 @@
   <depend>visualization_msgs</depend>
   <depend>yaml_cpp_vendor</depend>
 
+  <!-- Python implementation. osqp has no rosdep key; it is listed in requirements.txt at the repository root. -->
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-matplotlib</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-skimage</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_ros</test_depend>
   <test_depend>simple_trajectory_generator</test_depend>

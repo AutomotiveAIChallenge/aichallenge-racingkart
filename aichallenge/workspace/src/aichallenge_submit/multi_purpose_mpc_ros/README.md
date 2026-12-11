@@ -13,7 +13,7 @@ colcon build --symlink-install --allow-overriding gyro_odometer \
 ```
 
 - C++ 版のライブラリとノード `mpc_controller_node` がビルドされます。
-- Python 版のために、ビルド時に仮想環境が `${ROS_WS}/install/multi_purpose_mpc_ros/.venv` に作成されます。
+- Python 版はコンテナの Python で動きます。依存するパッケージのうち scikit-image は、ルートの `packages.txt` で入れています。
 
 ## run
 
@@ -29,7 +29,7 @@ ros2 run multi_purpose_mpc_ros mpc_controller_node --ros-args \
 ### MPC コントローラー（Python 版）
 
 ```bash
-ros2 run multi_purpose_mpc_ros run_mpc_controller.bash \
+ros2 run multi_purpose_mpc_ros mpc_controller \
   --config_path $(ros2 pkg prefix multi_purpose_mpc_ros)/share/multi_purpose_mpc_ros/config/config.yaml
 ```
 

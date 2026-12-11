@@ -4,6 +4,7 @@ import numpy.ma as ma
 import math
 import copy
 from multi_purpose_mpc_ros.core.map import Map, Obstacle
+from multi_purpose_mpc_ros.core.utils import solve_osqp
 from skimage.draw import line_aa
 from scipy import sparse
 import osqp
@@ -501,7 +502,7 @@ class ReferencePath:
         # Solve optimization problem
         problem = osqp.OSQP()
         problem.setup(P=P, q=q, A=D, l=l, u=u, verbose=False)
-        speed_profile = problem.solve().x
+        speed_profile = solve_osqp(problem)
 
         # Assign reference velocity to every waypoint
         for i, wp in enumerate(self.waypoints[:-1]):
