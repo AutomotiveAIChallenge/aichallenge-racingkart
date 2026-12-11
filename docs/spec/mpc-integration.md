@@ -341,7 +341,7 @@ Python 版はコンテナの Python で動かす。使うパッケージはコ�
 - numpy、scipy、osqp、matplotlib、Pillow、PyYAML：Autoware のベースイメージに入っている
 - scikit-image：ベースイメージにないので、`packages.txt` で apt の `python3-skimage` を入れる
 
-`package.xml` には rosdep のキーがあるものを `exec_depend` で書いてある（osqp は rosdep のキーがないので書いていない）。`exec_depend` は依存を示すためのもので、パッケージはイメージ（ベースイメージと `packages.txt`）で入れる。評価用イメージも `rosdep install` を実行するが、apt のパッケージ一覧を消してあるので、apt で新しく入れることはできない。
+`package.xml` には rosdep のキーがあるものを `exec_depend` で書いてある（osqp は rosdep のキーがないので書いておらず、ルートの `requirements.txt` に `osqp>=1.0` と書いてある）。`exec_depend` は依存を示すためのもので、パッケージはイメージ（ベースイメージと `packages.txt`）で入れる。評価用イメージも `rosdep install` を実行するが、apt のパッケージ一覧を消してあるので、apt で新しく入れることはできない。
 
 ### 障害物回避
 

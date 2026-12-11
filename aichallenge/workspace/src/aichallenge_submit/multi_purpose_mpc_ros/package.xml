@@ -25,7 +25,7 @@
   <depend>visualization_msgs</depend>
   <depend>yaml_cpp_vendor</depend>
 
-  <!-- Python implementation. osqp has no rosdep key; it comes from the Autoware base image. -->
+  <!-- Python implementation. osqp has no rosdep key; it is listed in requirements.txt at the repository root. -->
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>python3-matplotlib</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
