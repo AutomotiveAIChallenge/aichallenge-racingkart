@@ -182,6 +182,8 @@ joy のノードは `/control/joy` という名前で起動し、`/control/manua
 
 参加者 PC には、`/control/cmd_selector/control_mode` も zenoh で届く。切り替わったかどうかを確認できる。
 
+走行前の確認（`vehicle/setup_check.sh --phase autoware`）は、参加者の joy と手動コントローラの指令が届いていること、自動側のコントローラが `auto0` に正の加速度を出していることを確かめる。車両に届く指令の値は確かめない（手動モードの間は手動コントローラの指令になるため）。
+
 ## 制限事項
 
 - **強制力は無い。** 参加者のノードが `/control/command/control_cmd` に直接出せば、セレクタを通らない。記録できるのは、セレクタを通る手動走行だけである。

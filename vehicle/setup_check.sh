@@ -731,6 +731,14 @@ check_autoware_ros_topics() {
     log "${INFO} Autoware downstream control command topics"
     check_ros_topic_once "autoware" "/control/command/control_cmd" "Control command"
     check_ros_topic_once "autoware" "/control/command/actuation_cmd" "Actuation command"
+
+    # 手動走行の経路。参加者の joy が車両に届き、手動コントローラが指令を出していること。
+    # 実車ではコマンドセレクタが手動モードで起動し、参加者が joy で自動に切り替えるまで
+    # 走り出さないので、joy の接続は走行に必須。
+    log "${INFO} Manual driving topics"
+    check_ros_topic_once "autoware" "/control/manual_controller/joy" "Participant joy input"
+    check_ros_topic_once "autoware" "/control/cmd_selector/manual/control_cmd" "Manual control command"
+
     check_autoware_acceleration
 
     log ""
@@ -738,9 +746,12 @@ check_autoware_ros_topics() {
 
 # 受信できるだけでなく、同じメッセージでアクセルが正・ブレーキがゼロかを確認する。
 check_autoware_acceleration() {
-    local topic="/control/command/actuation_cmd"
+    # 自動側のコントローラがコマンドセレクタに出している指令を見る。車両に届く
+    # /control/command/control_cmd は、セレクタが手動モードの間は手動コントローラの指令に
+    # なるので、自動走行が加速しようとしているかはここでしか分からない。
+    local topic="/control/cmd_selector/auto0/control_cmd"
     local label="Autoware accelerator command"
-    log "${INFO} ${label}: checking accel_cmd > 0 and brake_cmd = 0"
+    log "${INFO} ${label}: checking acceleration > 0 on ${topic}"
 
     if ! is_compose_service_running "autoware"; then
         log "${FAIL} ${label}: autoware service is not running"
@@ -755,20 +766,19 @@ check_autoware_acceleration() {
     while [ "${attempt}" -le "${ROS_TOPIC_RETRY}" ]; do
         if output="$(docker compose -f "${REPO_ROOT}/docker-compose.yml" exec -T autoware bash -lc "
             ${setup_cmd}
-            timeout '${ROS_TOPIC_TIMEOUT_SEC}' ros2 topic echo '${topic}' --once --field actuation
+            timeout '${ROS_TOPIC_TIMEOUT_SEC}' ros2 topic echo '${topic}' --once --field longitudinal
         " 2>/dev/null)"; then
             # ROS の YAML 出力から数値だけを読む。欠落・NaN・不正な値をゼロ扱いしない。
             if detail="$(awk '
-                /^[[:space:]]*accel_cmd:/ { accel = $2; accel_count++ }
-                /^[[:space:]]*brake_cmd:/ { brake = $2; brake_count++ }
+                /^[[:space:]]*acceleration:/ { acceleration = $2; count++ }
                 END {
                     number = "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$"
-                    if (accel_count != 1 || brake_count != 1 || accel !~ number || brake !~ number) {
-                        print "invalid or missing accel_cmd/brake_cmd"
+                    if (count != 1 || acceleration !~ number) {
+                        print "invalid or missing acceleration"
                         exit 1
                     }
-                    printf "accel_cmd=%s, brake_cmd=%s\n", accel, brake
-                    exit !(accel + 0 > 0 && brake + 0 == 0)
+                    printf "acceleration=%s\n", acceleration
+                    exit !(acceleration + 0 > 0)
                 }
             ' <<<"${output}")"; then
                 log "${OK} ${label}: ${detail}"
@@ -781,7 +791,7 @@ check_autoware_acceleration() {
         attempt=$((attempt + 1))
     done
 
-    log "${FAIL} ${label}: ${detail} (expected accel_cmd > 0 and brake_cmd = 0; ${ROS_TOPIC_RETRY} attempts)"
+    log "${FAIL} ${label}: ${detail} (expected acceleration > 0; ${ROS_TOPIC_RETRY} attempts)"
     record_result "fail"
 }
 

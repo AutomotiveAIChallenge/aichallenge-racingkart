@@ -257,14 +257,21 @@ docker compose -f ../docker-compose.yml exec -T driver bash -lc \
 
 続けて `autoware` コンテナ内で次のトピックの受信を確認します。
 
-- `/control/command/control_cmd`
-- `/control/command/actuation_cmd`
+- `/control/command/control_cmd`（コマンドセレクタの出力。車両に届く最終の指令）
+- `/control/command/actuation_cmd`（`control_cmd` を受けたときにだけ出るので、変換ノードまで届いていることが分かる）
+- `/control/manual_controller/joy`（参加者の joy。参加者 PC で joy と zenoh を起動している必要がある）
+- `/control/cmd_selector/manual/control_cmd`（手動コントローラの指令）
 
-最後に `/control/command/actuation_cmd` の `actuation` を受信し、同じメッセージの
-`accel_cmd > 0` かつ `brake_cmd = 0` を確認します。アクセル・ブレーキの指令値を表示し、
-アクセルがゼロ以下、ブレーキがゼロ以外、値の欠落・不正、未受信の場合は失敗にします。
+実車ではコマンドセレクタが手動モードで起動し、参加者が joy の Y を押して自動に切り替えるまで走り出しません。
+そのため、参加者の joy が車両に届いていることを走行前の必須条件として確認します。
+
+最後に `/control/cmd_selector/auto0/control_cmd` の `longitudinal` を受信し、`acceleration > 0` を確認します。
+これは自動側のコントローラ（mpc など）がコマンドセレクタに出している指令です。加速度の値を表示し、
+ゼロ以下、値の欠落・不正、未受信の場合は失敗にします。
 `ROS_TOPIC_TIMEOUT_SEC`（デフォルト4秒）・`ROS_TOPIC_RETRY`（デフォルト2回）を使って再試行します。
-確認対象は Autoware のアクセル指令で、実ペダルの踏み込みや車両の加速を測るものではありません。
+車両に届く `/control/command/control_cmd` は、セレクタが手動モードの間は手動コントローラの指令になるので、
+値の確認には使いません。確認対象は自動走行の加速指令で、車両に届いている指令の値、実ペダルの踏み込み、
+車両の加速を測るものではありません。合格していても、参加者が自動に切り替えるまで車両は走り出しません。
 
 CAN・GNSS・IMU・車両 status の検査は呼び出しません。
 制御指令の生成には車両側の入力が必要なため、運営側の確認を済ませてから実行します。
@@ -274,8 +281,9 @@ CAN・GNSS・IMU・車両 status の検査は呼び出しません。
 - ⚠️ `Multiple running containers for autoware: ...`
 - ❌ `Required compose services not running: driver`
 - ❌ `Control command: no message on /control/command/control_cmd within 4s x 2` → Autoware の起動状況とログを確認
-- ✅ `Autoware accelerator command: accel_cmd=0.2, brake_cmd=0.0`
-- ❌ `Autoware accelerator command: accel_cmd=0.0, brake_cmd=0.0 (expected accel_cmd > 0 and brake_cmd = 0; 2 attempts)`
+- ❌ `Participant joy input: no message on /control/manual_controller/joy within 4s x 2` → 参加者 PC の joy と zenoh の起動を確認
+- ✅ `Autoware accelerator command: acceleration=0.7`
+- ❌ `Autoware accelerator command: acceleration=0.0 (expected acceleration > 0; 2 attempts)`
 
 Zenoh はコンテナ稼働を driver / autoware フェーズ、接続先への TCP 疎通を preflight で確認します。
 Zenoh セッションの接続成立を直接検査する項目はありません。Joy 受信には送信側の起動も必要です。
@@ -376,9 +384,12 @@ $ ./setup_check.sh --phase autoware
 ℹ️ Autoware downstream control command topics
 ✅ Control command: /control/command/control_cmd
 ✅ Actuation command: /control/command/actuation_cmd
-ℹ️ Autoware accelerator command: checking accel_cmd > 0 and brake_cmd = 0
-✅ Autoware accelerator command: accel_cmd=0.2, brake_cmd=0.0
-📊 6 checks: 6 ok, 0 warn, 0 fail
+ℹ️ Manual driving topics
+✅ Participant joy input: /control/manual_controller/joy
+✅ Manual control command: /control/cmd_selector/manual/control_cmd
+ℹ️ Autoware accelerator command: checking acceleration > 0 on /control/cmd_selector/auto0/control_cmd
+✅ Autoware accelerator command: acceleration=0.7
+📊 8 checks: 8 ok, 0 warn, 0 fail
    Autoware チェック完了。
 ```
 
