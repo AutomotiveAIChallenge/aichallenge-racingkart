@@ -1,0 +1,73 @@
+# cmd_selector
+
+自動走行と手動走行の制御指令・ギア指令を選んで車両へ転送し、運転モードを出すノード。
+
+仕組み全体の説明（トピック、運転モード、実車とシミュレーションの違い、制限事項）は [docs/spec/cmd-selector.md](../../../../../docs/spec/cmd-selector.md) にある。
+
+## ノード
+
+`/control/cmd_selector`（`cmd_selector_node`）。`launch/cmd_selector.launch.xml` が名前空間 `/control` で起動する。
+
+ノードは、入力を `~/input/...`、出力を `~/output/...` という名前で持つ（`~` は `/control/cmd_selector`）。launch がそれぞれを、ほかのノードが使う名前に付け替える。
+
+| 向き | ノードの中の名前 | launch で付け替えたあとの名前 | 型 |
+|---|---|---|---|
+| 入力 | `~/input/auto<N>/control_cmd`（N = 0, 1, 2） | `/control/cmd_selector/auto<N>/control_cmd` | `autoware_auto_control_msgs/AckermannControlCommand` |
+| 入力 | `~/input/auto<N>/gear_cmd`（N = 0, 1, 2） | `/control/cmd_selector/auto<N>/gear_cmd` | `autoware_auto_vehicle_msgs/GearCommand` |
+| 入力 | `~/input/manual/control_cmd` | `/control/cmd_selector/manual/control_cmd` | `AckermannControlCommand` |
+| 入力 | `~/input/manual/gear_cmd` | `/control/cmd_selector/manual/gear_cmd` | `GearCommand` |
+| 入力 | `~/input/control_mode_request` | `/control/cmd_selector/control_mode_request` | `autoware_auto_vehicle_msgs/ControlModeReport` |
+| 入力 | `~/input/auto_index_request` | `/control/cmd_selector/auto_index_request` | `std_msgs/UInt8` |
+| 入力 | `~/input/velocity_status` | `/vehicle/status/velocity_status` | `autoware_auto_vehicle_msgs/VelocityReport` |
+| 出力 | `~/output/control_cmd` | `/control/command/control_cmd` | `AckermannControlCommand` |
+| 出力 | `~/output/gear_cmd` | `/control/command/gear_cmd` | `GearCommand` |
+| 出力 | `~/output/control_mode` | `/control/cmd_selector/control_mode` | `ControlModeReport` |
+| 出力 | `~/output/auto_index` | `/control/cmd_selector/auto_index` | `std_msgs/UInt8` |
+
+launch を通さずに起動すると、付け替えが行われない。その場合、ノードは `/control/cmd_selector/input/auto0/control_cmd` のような名前で待つので、コントローラの出力先と合わない。
+
+## パラメータ
+
+`config/cmd_selector.param.yaml`。コードには既定値を持たせていない。
+
+| 名前 | 内容 |
+|---|---|
+| `initial_mode` | 起動時の運転モード。`manual` / `autonomous_steer_only` / `autonomous` |
+| `control_mode_publish_rate` | `~/output/control_mode` と `~/output/auto_index` を出す周期 [Hz] |
+| `gear_change_max_speed` | ギア指令を転送しなくなる車速 [m/s]。車速の絶対値がこの値以上のあいだと、車速をまだ受けていないあいだは、ギア指令を捨てる |
+
+## launch の引数
+
+launch の引数は、同じ範囲で読み込まれるほかの launch ファイルと共有される。重ならないように、パッケージ名を付けている。
+
+| 名前 | 既定値 | 内容 |
+|---|---|---|
+| `cmd_selector_param_path` | `config/cmd_selector.param.yaml` | パラメータファイル |
+| `cmd_selector_initial_mode` | `autonomous` | 起動時の運転モード |
+| `cmd_selector_output_control_cmd` | `/control/command/control_cmd` | 制御指令の出力先 |
+| `cmd_selector_output_gear_cmd` | `/control/command/gear_cmd` | ギア指令の出力先 |
+| `cmd_selector_input_velocity_status` | `/vehicle/status/velocity_status` | 車速の入力元 |
+| `use_sim_time` | `false` | シミュレーションの時刻を使うか |
+
+## 構成
+
+| ファイル | 内容 |
+|---|---|
+| `src/cmd_selector.hpp` / `.cpp` | 選択のロジック（ROS のノードに依存しない） |
+| `src/cmd_selector_node.hpp` / `.cpp` | ノード（パラメータ、購読、出力、状態のタイマー、ログ） |
+| `test/test_cmd_selector.cpp` | ロジックの単体テスト |
+| `test/test_cmd_selector_node.cpp` | ノードの結合テスト |
+
+## テスト
+
+開発用コンテナの中のワークスペースで、ビルドのあとに実行する。ホストでは実行できない。
+
+```bash
+make autoware-bash
+cd /aichallenge/workspace
+colcon build --packages-select cmd_selector
+colcon test --packages-select cmd_selector --event-handlers console_direct+
+colcon test-result --verbose
+```
+
+`cmd_selector` と `manual_controller` を一度に実行するときは、`--executor sequential` を付ける。理由は [docs/spec/cmd-selector.md](../../../../../docs/spec/cmd-selector.md) の「テスト」にある。
