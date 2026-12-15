@@ -31,6 +31,8 @@ ManualControllerConfig make_config()
   config.mapping.autonomous_button = 3;
   config.mapping.stop_buttons = {4, 5, 6, 7};
   config.mapping.stop_release_buttons = {9, 10};
+  config.mapping.trigger_released_value = 1.0;
+  config.mapping.trigger_pressed_value = -1.0;
   config.max_steer_ratio = 0.9;
   config.stop_release_hold_sec = 3.0;
   config.joy_coast_timeout_sec = 2.0;

@@ -168,7 +168,7 @@ joy を一度も受けていない間と、割り当てた番号に届かない 
 | `stop_release_hold_sec` | 停止の解除に必要な長押し時間 [s] |
 | `joy_coast_timeout_sec` | joy が届かなくなってから惰行に入るまでの時間 [s] |
 | `joy_stop_timeout_sec` | joy が届かなくなってから停止指令を出すまでの時間 [s]。暫定の値 |
-| `joy.*` | joy の軸とボタンの番号。別の機種を使うときに書き換える |
+| `joy.*` | joy の軸とボタンの番号と、トリガーを離したときの値（`joy.trigger_released_value`）と全押しの値（`joy.trigger_pressed_value`）。別の機種を使うときに書き換える |
 | `accel.ratios` / `accel.accelerations` | アクセルの割合と加速度 [m/s²] の表 |
 | `brake.ratios` / `brake.accelerations` | ブレーキの割合と加速度 [m/s²] の表 |
 | `brake_priority_threshold` | ブレーキを優先する割合のしきい値 |

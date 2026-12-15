@@ -58,6 +58,8 @@ ManualControllerConfig make_config()
   config.mapping.stop_buttons = {
     f310::button_lb, f310::button_rb, f310::button_start, f310::button_back};
   config.mapping.stop_release_buttons = {f310::button_left_stick, f310::button_right_stick};
+  config.mapping.trigger_released_value = 1.0;
+  config.mapping.trigger_pressed_value = -1.0;
   config.max_steer_ratio = max_steer_ratio;
   config.stop_release_hold_sec = stop_release_hold_sec;
   config.joy_coast_timeout_sec = joy_coast_timeout_sec;
@@ -189,7 +191,7 @@ TEST(ManualControllerAxes, SteerFollowsTheStickAndIsLimited)
   EXPECT_DOUBLE_EQ(steer(-1.0F), -max_steer_ratio);
 }
 
-// The trigger axis is +1 when released and -1 when fully pressed.
+// With the default values the trigger axis is +1 when released and -1 when fully pressed.
 TEST(ManualControllerAxes, AcceleratorFollowsTheRightTrigger)
 {
   ManualController controller(make_config());
@@ -212,6 +214,56 @@ TEST(ManualControllerAxes, BrakeFollowsTheLeftTrigger)
   EXPECT_DOUBLE_EQ(brake(1.0F), 0.0);
   EXPECT_DOUBLE_EQ(brake(0.0F), 0.5);
   EXPECT_DOUBLE_EQ(brake(-1.0F), 1.0);
+}
+
+// A gamepad whose triggers are 0 when released and -1 when fully pressed.
+TEST(ManualControllerAxes, TriggerValuesAreConfigurable)
+{
+  auto config = make_config();
+  config.mapping.trigger_released_value = 0.0;
+  config.mapping.trigger_pressed_value = -1.0;
+  ManualController controller(config);
+  const auto pedals = [&controller](const float axis) {
+      Joy joy = make_neutral_joy();
+      joy.axes[f310::right_trigger] = axis;
+      joy.axes[f310::left_trigger] = axis;
+      return update_with(controller, joy);
+    };
+
+  EXPECT_DOUBLE_EQ(pedals(0.0F).accel_ratio, 0.0);
+  EXPECT_DOUBLE_EQ(pedals(0.0F).brake_ratio, 0.0);
+  EXPECT_DOUBLE_EQ(pedals(-0.5F).accel_ratio, 0.5);
+  EXPECT_DOUBLE_EQ(pedals(-0.5F).brake_ratio, 0.5);
+  EXPECT_DOUBLE_EQ(pedals(-1.0F).accel_ratio, 1.0);
+  EXPECT_DOUBLE_EQ(pedals(-1.0F).brake_ratio, 1.0);
+  // Outside the range the ratio is limited to 0 and 1.
+  EXPECT_DOUBLE_EQ(pedals(1.0F).accel_ratio, 0.0);
+  EXPECT_DOUBLE_EQ(pedals(-2.0F).accel_ratio, 1.0);
+}
+
+// A gamepad whose triggers grow when pressed: 0 when released and +1 when fully pressed.
+TEST(ManualControllerAxes, TriggerValuesMayGrowWhenPressed)
+{
+  auto config = make_config();
+  config.mapping.trigger_released_value = 0.0;
+  config.mapping.trigger_pressed_value = 1.0;
+  ManualController controller(config);
+  const auto accel = [&controller](const float axis) {
+      return update_with(controller, make_joy_with_axis(f310::right_trigger, axis)).accel_ratio;
+    };
+
+  EXPECT_DOUBLE_EQ(accel(0.0F), 0.0);
+  EXPECT_DOUBLE_EQ(accel(0.5F), 0.5);
+  EXPECT_DOUBLE_EQ(accel(1.0F), 1.0);
+  EXPECT_DOUBLE_EQ(accel(-1.0F), 0.0);
+}
+
+TEST(ManualControllerAxes, RejectsEqualTriggerValues)
+{
+  auto config = make_config();
+  config.mapping.trigger_released_value = 1.0;
+  config.mapping.trigger_pressed_value = 1.0;
+  EXPECT_THROW(ManualController{config}, std::invalid_argument);
 }
 
 // Both ratios are reported as they are. Which one wins is decided when they are converted to an

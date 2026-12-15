@@ -45,6 +45,10 @@ struct JoyMapping
   int autonomous_button;
   std::vector<int> stop_buttons;
   std::vector<int> stop_release_buttons;  // all of them must be held
+  // Values of the accelerator and brake axes when the trigger is released and when it is fully
+  // pressed. They must differ.
+  double trigger_released_value;
+  double trigger_pressed_value;
 };
 
 struct ManualControllerConfig

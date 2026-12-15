@@ -21,15 +21,19 @@ bool is_index_in(const int index, const std::size_t size)
   return index >= 0 && static_cast<std::size_t>(index) < size;
 }
 
-// Pedal ratio of a trigger axis: +1 (released) -> 0, -1 (fully pressed) -> 1.
-double trigger_to_ratio(const float axis)
+// Pedal ratio of a trigger axis: the released value -> 0, the fully pressed value -> 1.
+double trigger_to_ratio(const float axis, const JoyMapping & mapping)
 {
-  return std::clamp((1.0 - static_cast<double>(axis)) / 2.0, 0.0, 1.0);
+  const double range = mapping.trigger_released_value - mapping.trigger_pressed_value;
+  return std::clamp((mapping.trigger_released_value - static_cast<double>(axis)) / range, 0.0, 1.0);
 }
 }  // namespace
 
 ManualController::ManualController(const ManualControllerConfig & config) : config_(config)
 {
+  if (config_.mapping.trigger_released_value == config_.mapping.trigger_pressed_value) {
+    throw std::invalid_argument("trigger_released_value and trigger_pressed_value must differ");
+  }
   if (config_.joy_coast_timeout_sec <= 0.0) {
     throw std::invalid_argument("joy_coast_timeout_sec must be positive");
   }
@@ -149,7 +153,7 @@ ManualOutput ManualController::update(const double now_sec)
   output.steer_ratio = std::clamp(
     static_cast<double>(joy_->axes[mapping.steer_axis]), -config_.max_steer_ratio,
     config_.max_steer_ratio);
-  output.brake_ratio = trigger_to_ratio(joy_->axes[mapping.brake_axis]);
+  output.brake_ratio = trigger_to_ratio(joy_->axes[mapping.brake_axis], mapping);
   if (is_lost) {
     // Coasting: the accelerator is released, the steering and the brake keep their last value, and
     // the buttons of the last message request nothing.
@@ -157,7 +161,7 @@ ManualOutput ManualController::update(const double now_sec)
     output.accel_ratio = 0.0;
     return output;
   }
-  output.accel_ratio = trigger_to_ratio(joy_->axes[mapping.accel_axis]);
+  output.accel_ratio = trigger_to_ratio(joy_->axes[mapping.accel_axis], mapping);
 
   if (joy_->buttons[mapping.manual_button] != 0) {
     output.mode_request = ControlModeReport::MANUAL;

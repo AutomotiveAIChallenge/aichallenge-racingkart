@@ -407,6 +407,13 @@ TEST_F(ManualControllerNodeTest, CoastsThenStopsWhenTheJoyIsLost)
   EXPECT_TRUE(harness.spin_until_acceleration(full_accel_acceleration, joy));
 }
 
+TEST_F(ManualControllerNodeTest, ThrowsWhenTheTriggerValuesAreEqual)
+{
+  EXPECT_THROW(
+    ManualControllerNode{NodeHarness::make_options({{"joy.trigger_released_value", -1.0}})},
+    std::invalid_argument);
+}
+
 TEST_F(ManualControllerNodeTest, ThrowsOnInvalidJoyTimeouts)
 {
   EXPECT_THROW(
