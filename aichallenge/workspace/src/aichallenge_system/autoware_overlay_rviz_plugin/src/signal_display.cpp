@@ -36,6 +36,13 @@
 
 namespace autoware_overlay_rviz_plugin
 {
+namespace
+{
+// Strip below the background of the components that holds the control mode label [px], and the
+// gap between the background and the label inside it.
+constexpr int control_mode_strip_height = 34;
+constexpr int control_mode_strip_margin = 6;
+}  // namespace
 
 SignalDisplay::SignalDisplay()
 {
@@ -80,6 +87,7 @@ SignalDisplay::SignalDisplay()
   turn_signals_display_ = std::make_unique<TurnSignalsDisplay>();
   traffic_display_ = std::make_unique<TrafficDisplay>();
   speed_limit_display_ = std::make_unique<SpeedLimitDisplay>();
+  control_mode_display_ = std::make_unique<ControlModeDisplay>();
 }
 
 void SignalDisplay::onInitialize()
@@ -137,6 +145,13 @@ void SignalDisplay::onInitialize()
     "autoware_perception_msgs/msgs/msg/TrafficLightElement", "Topic for Traffic Light Data", this,
     SLOT(topic_updated_traffic()));
   traffic_topic_property_->initialize(rviz_ros_node);
+
+  control_mode_topic_property_ = std::make_unique<rviz_common::properties::RosTopicProperty>(
+    "Control Mode Topic", "/control/cmd_selector/control_mode",
+    "autoware_auto_vehicle_msgs/msg/ControlModeReport",
+    "Topic for the driving mode of the command selector", this,
+    SLOT(topic_updated_control_mode()));
+  control_mode_topic_property_->initialize(rviz_ros_node);
 }
 
 void SignalDisplay::setupRosSubscriptions()
@@ -148,6 +163,7 @@ void SignalDisplay::setupRosSubscriptions()
   topic_updated_turn_signals();
   topic_updated_hazard_lights();
   topic_updated_traffic();
+  topic_updated_control_mode();
 }
 
 SignalDisplay::~SignalDisplay()
@@ -161,6 +177,7 @@ SignalDisplay::~SignalDisplay()
   turn_signals_sub_.reset();
   hazard_lights_sub_.reset();
   traffic_sub_.reset();
+  control_mode_sub_.reset();
 
   steering_wheel_display_.reset();
   gear_display_.reset();
@@ -168,6 +185,7 @@ SignalDisplay::~SignalDisplay()
   turn_signals_display_.reset();
   traffic_display_.reset();
   speed_limit_display_.reset();
+  control_mode_display_.reset();
 
   gear_topic_property_.reset();
   turn_signals_topic_property_.reset();
@@ -175,6 +193,7 @@ SignalDisplay::~SignalDisplay()
   steering_topic_property_.reset();
   hazard_lights_topic_property_.reset();
   traffic_topic_property_.reset();
+  control_mode_topic_property_.reset();
 }
 
 void SignalDisplay::update(float /* wall_dt */, float /* ros_dt */)
@@ -206,6 +225,7 @@ void SignalDisplay::onDisable()
   speed_sub_.reset();
   turn_signals_sub_.reset();
   hazard_lights_sub_.reset();
+  control_mode_sub_.reset();
 
   if (overlay_) {
     overlay_->hide();
@@ -255,6 +275,17 @@ void SignalDisplay::updateGearData(
   }
 }
 
+void SignalDisplay::updateControlModeData(
+  const autoware_auto_vehicle_msgs::msg::ControlModeReport::ConstSharedPtr & msg)
+{
+  std::lock_guard<std::mutex> lock(property_mutex_);
+
+  if (control_mode_display_) {
+    control_mode_display_->updateControlModeData(msg);
+    queueRender();
+  }
+}
+
 void SignalDisplay::updateSteeringData(
   const autoware_auto_vehicle_msgs::msg::SteeringReport::ConstSharedPtr & msg)
 {
@@ -300,7 +331,8 @@ void SignalDisplay::drawWidget(QImage & hud)
   QPainter painter(&hud);
   painter.setRenderHint(QPainter::Antialiasing, true);
 
-  QRectF backgroundRect(0, 0, hud.width(), hud.height());
+  // The control mode label is drawn in a strip below the background of the other components.
+  QRectF backgroundRect(0, 0, hud.width(), hud.height() - control_mode_strip_height);
   drawHorizontalRoundedRectangle(painter, backgroundRect);
 
   // Draw components
@@ -331,6 +363,13 @@ void SignalDisplay::drawWidget(QImage & hud)
       painter, backgroundRect, property_primary_color_->getColor(),
       property_light_limit_color_->getColor(), property_dark_limit_color_->getColor(),
       property_background_color_->getColor(), property_background_alpha_->getFloat());
+  }
+
+  if (control_mode_display_) {
+    const QRectF label_rect(
+      0, backgroundRect.bottom() + control_mode_strip_margin, hud.width(),
+      control_mode_strip_height - control_mode_strip_margin);
+    control_mode_display_->drawControlModeLabel(painter, label_rect);
   }
 
   painter.end();
@@ -378,7 +417,10 @@ void SignalDisplay::reset()
 void SignalDisplay::updateOverlaySize()
 {
   std::lock_guard<std::mutex> lock(mutex_);
-  overlay_->updateTextureSize(property_width_->getInt(), property_height_->getInt());
+  // "Height" is the height of the background of the components; the texture also holds the strip
+  // of the control mode label below it.
+  overlay_->updateTextureSize(
+    property_width_->getInt(), property_height_->getInt() + control_mode_strip_height);
   overlay_->setDimensions(overlay_->getTextureWidth(), overlay_->getTextureHeight());
   queueRender();
 }
@@ -417,6 +459,20 @@ void SignalDisplay::topic_updated_gear()
       gear_topic_property_->getTopicStd(),
       rclcpp::QoS(rclcpp::KeepLast(10)).durability_volatile().reliable(),
       [this](const autoware_auto_vehicle_msgs::msg::GearReport::SharedPtr msg) { updateGearData(msg); });
+}
+
+void SignalDisplay::topic_updated_control_mode()
+{
+  // resubscribe to the topic
+  control_mode_sub_.reset();
+  auto rviz_ros_node = context_->getRosNodeAbstraction().lock();
+  control_mode_sub_ = rviz_ros_node->get_raw_node()
+    ->create_subscription<autoware_auto_vehicle_msgs::msg::ControlModeReport>(
+    control_mode_topic_property_->getTopicStd(),
+    rclcpp::QoS(rclcpp::KeepLast(1)).durability_volatile().reliable(),
+    [this](const autoware_auto_vehicle_msgs::msg::ControlModeReport::SharedPtr msg) {
+      updateControlModeData(msg);
+    });
 }
 
 void SignalDisplay::topic_updated_steering()

@@ -7,7 +7,7 @@ package, under the 3-Clause BSD license.
 
 ## Purpose
 
-This plugin provides a visual and easy-to-understand display of vehicle speed, turn signal, steering status and gears.
+This plugin provides a visual and easy-to-understand display of vehicle speed, turn signal, steering status and gears. Below it, a label shows the driving mode reported by the command selector (`cmd_selector`): `MANUAL`, `AUTONOMOUS STEER ONLY` or `AUTONOMOUS`, each with its own color, and `NO REPORT` when no report arrives for one second.
 
 ## Inputs / Outputs
 
@@ -22,6 +22,7 @@ This plugin provides a visual and easy-to-understand display of vehicle speed, t
 | `/vehicle/status/gear_status`                           | `autoware_auto_vehicle_msgs::msg::GearReport`                | The topic is status of gear          |
 | `/planning/scenario_planning/current_max_velocity`      | `tier4_planning_msgs::msg::VelocityLimit`   | The topic is velocity limit          |
 | `/perception/traffic_light_recognition/traffic_signals` | `autoware_perception_msgs::msg::TrafficLightElementArray` | The topic is status of traffic light |
+| `/control/cmd_selector/control_mode`                    | `autoware_auto_vehicle_msgs::msg::ControlModeReport`    | The topic is the driving mode of the command selector (property `Control Mode Topic`) |
 
 ## Parameter
 
