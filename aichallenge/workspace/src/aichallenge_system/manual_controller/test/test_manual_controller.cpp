@@ -41,8 +41,8 @@ constexpr std::size_t num_buttons = 11;
 
 constexpr double max_steer_ratio = 0.9;
 constexpr double stop_release_hold_sec = 3.0;
-constexpr double joy_coast_timeout_sec = 2.0;
-constexpr double joy_stop_timeout_sec = 600.0;
+constexpr double joy_lost_coast_timeout_sec = 2.0;
+constexpr double joy_lost_brake_timeout_sec = 600.0;
 
 ManualControllerConfig make_config()
 {
@@ -62,8 +62,8 @@ ManualControllerConfig make_config()
   config.mapping.trigger_pressed_value = -1.0;
   config.max_steer_ratio = max_steer_ratio;
   config.stop_release_hold_sec = stop_release_hold_sec;
-  config.joy_coast_timeout_sec = joy_coast_timeout_sec;
-  config.joy_stop_timeout_sec = joy_stop_timeout_sec;
+  config.joy_lost_coast_timeout_sec = joy_lost_coast_timeout_sec;
+  config.joy_lost_brake_timeout_sec = joy_lost_brake_timeout_sec;
   return config;
 }
 
@@ -549,13 +549,13 @@ Joy make_driving_joy()
 }
 
 // A short interruption changes nothing: the last message keeps being used, up to and including
-// joy_coast_timeout_sec.
+// joy_lost_coast_timeout_sec.
 TEST(ManualControllerJoyLoss, KeepsUsingTheLastJoyUntilTheCoastTimeout)
 {
   ManualController controller(make_config());
   controller.set_joy(make_driving_joy(), 10.0);
 
-  for (const double now : {10.0, 11.0, 10.0 + joy_coast_timeout_sec}) {
+  for (const double now : {10.0, 11.0, 10.0 + joy_lost_coast_timeout_sec}) {
     const auto output = controller.update(now);
     EXPECT_TRUE(output.joy_valid) << now;
     EXPECT_FALSE(output.coasting) << now;
@@ -565,14 +565,16 @@ TEST(ManualControllerJoyLoss, KeepsUsingTheLastJoyUntilTheCoastTimeout)
   }
 }
 
-// After joy_coast_timeout_sec the accelerator is released. The steering and the brake keep their
-// last value, so nothing else changes at that moment.
+// After joy_lost_coast_timeout_sec the accelerator is released. The steering and the brake keep
+// their last value, so nothing else changes at that moment.
 TEST(ManualControllerJoyLoss, CoastsAfterTheCoastTimeout)
 {
   ManualController controller(make_config());
   controller.set_joy(make_driving_joy(), 10.0);
 
-  for (const double now : {10.0 + joy_coast_timeout_sec + 0.1, 100.0, 10.0 + joy_stop_timeout_sec}) {
+  for (const double now :
+    {10.0 + joy_lost_coast_timeout_sec + 0.1, 100.0, 10.0 + joy_lost_brake_timeout_sec})
+  {
     const auto output = controller.update(now);
     EXPECT_TRUE(output.joy_valid) << now;
     EXPECT_TRUE(output.coasting) << now;
@@ -609,13 +611,13 @@ TEST(ManualControllerJoyLoss, CoastingRequestsNothing)
   EXPECT_FALSE(output.gear_request.has_value());
 }
 
-// After joy_stop_timeout_sec it is the stop command, as when no message has been received.
+// After joy_lost_brake_timeout_sec it is the stop command, as when no message has been received.
 TEST(ManualControllerJoyLoss, StopsAfterTheStopTimeout)
 {
   ManualController controller(make_config());
   controller.set_joy(make_driving_joy(), 10.0);
 
-  const auto output = controller.update(10.0 + joy_stop_timeout_sec + 0.1);
+  const auto output = controller.update(10.0 + joy_lost_brake_timeout_sec + 0.1);
 
   EXPECT_FALSE(output.joy_valid);
   EXPECT_FALSE(output.coasting);
@@ -635,7 +637,7 @@ TEST(ManualControllerJoyLoss, ANewJoyEndsTheCoastingAndTheStopImmediately)
   EXPECT_FALSE(output.coasting);
   EXPECT_DOUBLE_EQ(output.accel_ratio, 1.0);
 
-  ASSERT_FALSE(controller.update(20.5 + joy_stop_timeout_sec + 1.0).joy_valid);
+  ASSERT_FALSE(controller.update(20.5 + joy_lost_brake_timeout_sec + 1.0).joy_valid);
   output = update_with(controller, make_driving_joy(), 2000.0);
   EXPECT_TRUE(output.joy_valid);
   EXPECT_DOUBLE_EQ(output.accel_ratio, 1.0);
@@ -650,7 +652,7 @@ TEST(ManualControllerJoyLoss, StopStateIsKeptWhileTheJoyIsLost)
   update_with(controller, make_joy_with_buttons({f310::button_rb}), 10.0);
   controller.set_joy(make_driving_joy(), 10.5);
 
-  for (const double now : {11.0, 20.0, 10.5 + joy_stop_timeout_sec + 1.0}) {
+  for (const double now : {11.0, 20.0, 10.5 + joy_lost_brake_timeout_sec + 1.0}) {
     const auto output = controller.update(now);
     EXPECT_TRUE(output.stopped) << now;
     EXPECT_FALSE(output.coasting) << now;
@@ -707,20 +709,20 @@ TEST(ManualControllerJoyLoss, AClockThatJumpsBackIsNotALoss)
 TEST(ManualControllerJoyLoss, RejectsInvalidTimeouts)
 {
   auto zero_coast = make_config();
-  zero_coast.joy_coast_timeout_sec = 0.0;
+  zero_coast.joy_lost_coast_timeout_sec = 0.0;
   EXPECT_THROW(ManualController{zero_coast}, std::invalid_argument);
 
   auto negative_coast = make_config();
-  negative_coast.joy_coast_timeout_sec = -1.0;
+  negative_coast.joy_lost_coast_timeout_sec = -1.0;
   EXPECT_THROW(ManualController{negative_coast}, std::invalid_argument);
 
   auto stop_before_coast = make_config();
-  stop_before_coast.joy_stop_timeout_sec = stop_before_coast.joy_coast_timeout_sec - 0.1;
+  stop_before_coast.joy_lost_brake_timeout_sec = stop_before_coast.joy_lost_coast_timeout_sec - 0.1;
   EXPECT_THROW(ManualController{stop_before_coast}, std::invalid_argument);
 
   // Equal timeouts are valid: the stop command comes without a coasting phase.
   auto equal = make_config();
-  equal.joy_stop_timeout_sec = equal.joy_coast_timeout_sec;
+  equal.joy_lost_brake_timeout_sec = equal.joy_lost_coast_timeout_sec;
   EXPECT_NO_THROW(ManualController{equal});
 }
 

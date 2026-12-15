@@ -34,11 +34,12 @@ ManualController::ManualController(const ManualControllerConfig & config) : conf
   if (config_.mapping.trigger_released_value == config_.mapping.trigger_pressed_value) {
     throw std::invalid_argument("trigger_released_value and trigger_pressed_value must differ");
   }
-  if (config_.joy_coast_timeout_sec <= 0.0) {
-    throw std::invalid_argument("joy_coast_timeout_sec must be positive");
+  if (config_.joy_lost_coast_timeout_sec <= 0.0) {
+    throw std::invalid_argument("joy_lost_coast_timeout_sec must be positive");
   }
-  if (config_.joy_stop_timeout_sec < config_.joy_coast_timeout_sec) {
-    throw std::invalid_argument("joy_stop_timeout_sec must not be shorter than joy_coast_timeout_sec");
+  if (config_.joy_lost_brake_timeout_sec < config_.joy_lost_coast_timeout_sec) {
+    throw std::invalid_argument(
+            "joy_lost_brake_timeout_sec must not be shorter than joy_lost_coast_timeout_sec");
   }
 }
 
@@ -114,14 +115,14 @@ ManualOutput ManualController::update(const double now_sec)
 
   // Time since the last joystick message. A clock that jumped back is not a loss.
   const double elapsed_sec = std::max(0.0, now_sec - joy_receive_time_sec_);
-  if (!is_joy_valid() || elapsed_sec > config_.joy_stop_timeout_sec) {
+  if (!is_joy_valid() || elapsed_sec > config_.joy_lost_brake_timeout_sec) {
     release_hold_start_sec_.reset();
     return output;
   }
   output.joy_valid = true;
 
   const auto & mapping = config_.mapping;
-  const bool is_lost = elapsed_sec > config_.joy_coast_timeout_sec;
+  const bool is_lost = elapsed_sec > config_.joy_lost_coast_timeout_sec;
   if (is_lost) {
     // The last message arrived while the link was up, so its stop buttons are honoured, but the
     // release is counted only while messages are arriving.

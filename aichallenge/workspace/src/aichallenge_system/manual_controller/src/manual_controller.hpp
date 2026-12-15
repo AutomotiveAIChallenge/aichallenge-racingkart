@@ -14,10 +14,10 @@
 //   - release buttons: leave the stop state after both are held for stop_release_hold_sec
 //
 // When the joystick messages stop arriving (the link to the computer of the participant is lost):
-//   - up to joy_coast_timeout_sec  : the last message keeps being used
-//   - then, up to joy_stop_timeout_sec : coasting. The accelerator is released, the steering and the
-//                                    brake keep their last value, and nothing is requested
-//   - after joy_stop_timeout_sec   : the stop command, as when no message has been received
+//   - up to joy_lost_coast_timeout_sec : the last message keeps being used
+//   - then, up to joy_lost_brake_timeout_sec : coasting. The accelerator is released, the steering
+//     and the brake keep their last value, and nothing is requested
+//   - after joy_lost_brake_timeout_sec : the stop command, as when no message has been received
 // A new message ends both immediately.
 //
 // The stop state belongs to this controller only. It is not the emergency stop of the vehicle
@@ -57,19 +57,19 @@ struct ManualControllerConfig
   double max_steer_ratio;        // limit of |steer_ratio|
   double stop_release_hold_sec;  // how long the release buttons must be held
   // Time without a joystick message after which the accelerator is released [s]. Must be positive.
-  double joy_coast_timeout_sec;
+  double joy_lost_coast_timeout_sec;
   // Time without a joystick message after which the stop command is output [s]. Must not be
-  // shorter than joy_coast_timeout_sec.
-  double joy_stop_timeout_sec;
+  // shorter than joy_lost_coast_timeout_sec.
+  double joy_lost_brake_timeout_sec;
 };
 
 struct ManualOutput
 {
   // False until a joystick message whose axes and buttons cover every index of the mapping has
-  // been received, and again when none has arrived for joy_stop_timeout_sec. The command is then
-  // the stop command below and there is no request.
+  // been received, and again when none has arrived for joy_lost_brake_timeout_sec. The command is
+  // then the stop command below and there is no request.
   bool joy_valid{false};
-  // True while coasting because no joystick message has arrived for joy_coast_timeout_sec: the
+  // True while coasting because no joystick message has arrived for joy_lost_coast_timeout_sec: the
   // accelerator is released, the steering and the brake keep their last value, and there is no
   // request from the buttons or the D-pad.
   bool coasting{false};

@@ -69,8 +69,8 @@ ManualControllerConfig ManualControllerNode::declare_controller_config()
   config.mapping.trigger_pressed_value = declare_parameter<double>("joy.trigger_pressed_value");
   config.max_steer_ratio = declare_parameter<double>("max_steer_ratio");
   config.stop_release_hold_sec = declare_parameter<double>("stop_release_hold_sec");
-  config.joy_coast_timeout_sec = declare_parameter<double>("joy_coast_timeout_sec");
-  config.joy_stop_timeout_sec = declare_parameter<double>("joy_stop_timeout_sec");
+  config.joy_lost_coast_timeout_sec = declare_parameter<double>("joy_lost_coast_timeout_sec");
+  config.joy_lost_brake_timeout_sec = declare_parameter<double>("joy_lost_brake_timeout_sec");
   return config;
 }
 

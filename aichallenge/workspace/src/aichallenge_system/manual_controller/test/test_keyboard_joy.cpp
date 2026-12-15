@@ -35,8 +35,8 @@ ManualControllerConfig make_config()
   config.mapping.trigger_pressed_value = -1.0;
   config.max_steer_ratio = 0.9;
   config.stop_release_hold_sec = 3.0;
-  config.joy_coast_timeout_sec = 2.0;
-  config.joy_stop_timeout_sec = 600.0;
+  config.joy_lost_coast_timeout_sec = 2.0;
+  config.joy_lost_brake_timeout_sec = 600.0;
   return config;
 }
 
