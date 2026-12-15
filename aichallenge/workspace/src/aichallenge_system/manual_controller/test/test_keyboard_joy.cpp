@@ -60,7 +60,7 @@ TEST(KeyboardJoy, NoKeyReleasesEverything)
 {
   const auto output = output_for(KeyState{});
 
-  EXPECT_TRUE(output.joy_valid);
+  EXPECT_EQ(output.joy_state, JoyState::Alive);
   EXPECT_FALSE(output.stopped);
   EXPECT_DOUBLE_EQ(output.steer_ratio, 0.0);
   EXPECT_DOUBLE_EQ(output.accel_ratio, 0.0);

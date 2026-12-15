@@ -119,7 +119,7 @@ TEST(ManualControllerJoy, OutputsTheStopCommandBeforeAnyJoy)
 
   const auto output = controller.update(0.0);
 
-  EXPECT_FALSE(output.joy_valid);
+  EXPECT_EQ(output.joy_state, JoyState::Unusable);
   EXPECT_FALSE(output.stopped);
   expect_stop_command(output);
   EXPECT_FALSE(output.mode_request.has_value());
@@ -138,7 +138,7 @@ TEST(ManualControllerJoy, TreatsAJoyThatDoesNotCoverTheMappingAsNoJoy)
 
   for (const auto & joy : {short_axes, short_buttons, Joy()}) {
     const auto output = update_with(controller, joy);
-    EXPECT_FALSE(output.joy_valid);
+    EXPECT_EQ(output.joy_state, JoyState::Unusable);
     expect_stop_command(output);
     EXPECT_FALSE(output.mode_request.has_value());
   }
@@ -153,7 +153,7 @@ TEST(ManualControllerJoy, AcceptsAJoyWithMoreAxesAndButtonsThanTheMapping)
 
   const auto output = update_with(controller, joy);
 
-  EXPECT_TRUE(output.joy_valid);
+  EXPECT_EQ(output.joy_state, JoyState::Alive);
   EXPECT_EQ(output.mode_request, ControlModeReport::MANUAL);
 }
 
@@ -164,7 +164,7 @@ TEST(ManualControllerJoy, NeutralJoyReleasesEverything)
 
   const auto output = update_with(controller, make_neutral_joy());
 
-  EXPECT_TRUE(output.joy_valid);
+  EXPECT_EQ(output.joy_state, JoyState::Alive);
   EXPECT_FALSE(output.stopped);
   EXPECT_DOUBLE_EQ(output.steer_ratio, 0.0);
   EXPECT_DOUBLE_EQ(output.accel_ratio, 0.0);
@@ -526,7 +526,7 @@ TEST(ManualControllerStop, IsKeptWhileTheJoyIsNotReadableAndTheHoldRestarts)
 
   update_with(controller, release, 10.0);
   const auto unreadable = update_with(controller, Joy(), 11.0);
-  EXPECT_FALSE(unreadable.joy_valid);
+  EXPECT_EQ(unreadable.joy_state, JoyState::Unusable);
   EXPECT_TRUE(controller.is_stopped());
 
   update_with(controller, release, 12.0);  // the hold restarts here
@@ -557,8 +557,7 @@ TEST(ManualControllerJoyLoss, KeepsUsingTheLastJoyUntilTheCoastTimeout)
 
   for (const double now : {10.0, 11.0, 10.0 + joy_lost_coast_timeout_sec}) {
     const auto output = controller.update(now);
-    EXPECT_TRUE(output.joy_valid) << now;
-    EXPECT_FALSE(output.coasting) << now;
+    EXPECT_EQ(output.joy_state, JoyState::Alive) << now;
     EXPECT_DOUBLE_EQ(output.steer_ratio, 0.5) << now;
     EXPECT_DOUBLE_EQ(output.accel_ratio, 1.0) << now;
     EXPECT_DOUBLE_EQ(output.brake_ratio, 0.5) << now;
@@ -576,8 +575,7 @@ TEST(ManualControllerJoyLoss, CoastsAfterTheCoastTimeout)
     {10.0 + joy_lost_coast_timeout_sec + 0.1, 100.0, 10.0 + joy_lost_brake_timeout_sec})
   {
     const auto output = controller.update(now);
-    EXPECT_TRUE(output.joy_valid) << now;
-    EXPECT_TRUE(output.coasting) << now;
+    EXPECT_EQ(output.joy_state, JoyState::Coasting) << now;
     EXPECT_FALSE(output.stopped) << now;
     EXPECT_DOUBLE_EQ(output.steer_ratio, 0.5) << now;
     EXPECT_DOUBLE_EQ(output.accel_ratio, 0.0) << now;
@@ -606,7 +604,7 @@ TEST(ManualControllerJoyLoss, CoastingRequestsNothing)
 
   const auto output = controller.update(20.0);
 
-  EXPECT_TRUE(output.coasting);
+  EXPECT_EQ(output.joy_state, JoyState::Coasting);
   EXPECT_FALSE(output.mode_request.has_value());
   EXPECT_FALSE(output.gear_request.has_value());
 }
@@ -619,8 +617,7 @@ TEST(ManualControllerJoyLoss, StopsAfterTheStopTimeout)
 
   const auto output = controller.update(10.0 + joy_lost_brake_timeout_sec + 0.1);
 
-  EXPECT_FALSE(output.joy_valid);
-  EXPECT_FALSE(output.coasting);
+  EXPECT_EQ(output.joy_state, JoyState::Unusable);
   expect_stop_command(output);
   EXPECT_FALSE(output.mode_request.has_value());
   EXPECT_FALSE(output.gear_request.has_value());
@@ -631,15 +628,16 @@ TEST(ManualControllerJoyLoss, ANewJoyEndsTheCoastingAndTheStopImmediately)
 {
   ManualController controller(make_config());
   controller.set_joy(make_driving_joy(), 10.0);
-  ASSERT_TRUE(controller.update(20.0).coasting);
+  ASSERT_EQ(controller.update(20.0).joy_state, JoyState::Coasting);
 
   auto output = update_with(controller, make_driving_joy(), 20.5);
-  EXPECT_FALSE(output.coasting);
+  EXPECT_EQ(output.joy_state, JoyState::Alive);
   EXPECT_DOUBLE_EQ(output.accel_ratio, 1.0);
 
-  ASSERT_FALSE(controller.update(20.5 + joy_lost_brake_timeout_sec + 1.0).joy_valid);
+  ASSERT_EQ(
+    controller.update(20.5 + joy_lost_brake_timeout_sec + 1.0).joy_state, JoyState::Unusable);
   output = update_with(controller, make_driving_joy(), 2000.0);
-  EXPECT_TRUE(output.joy_valid);
+  EXPECT_EQ(output.joy_state, JoyState::Alive);
   EXPECT_DOUBLE_EQ(output.accel_ratio, 1.0);
   EXPECT_DOUBLE_EQ(output.brake_ratio, 0.5);
 }
@@ -655,7 +653,6 @@ TEST(ManualControllerJoyLoss, StopStateIsKeptWhileTheJoyIsLost)
   for (const double now : {11.0, 20.0, 10.5 + joy_lost_brake_timeout_sec + 1.0}) {
     const auto output = controller.update(now);
     EXPECT_TRUE(output.stopped) << now;
-    EXPECT_FALSE(output.coasting) << now;
     expect_stop_command(output);
     EXPECT_EQ(output.mode_request, ControlModeReport::MANUAL) << now;
   }
@@ -701,8 +698,7 @@ TEST(ManualControllerJoyLoss, AClockThatJumpsBackIsNotALoss)
 
   const auto output = controller.update(5.0);
 
-  EXPECT_TRUE(output.joy_valid);
-  EXPECT_FALSE(output.coasting);
+  EXPECT_EQ(output.joy_state, JoyState::Alive);
   EXPECT_DOUBLE_EQ(output.accel_ratio, 1.0);
 }
 

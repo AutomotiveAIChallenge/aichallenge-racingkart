@@ -90,21 +90,26 @@ void ManualControllerNode::on_timer()
   const rclcpp::Time stamp = now();
   const ManualOutput output = controller_.update(stamp.seconds());
 
-  if (!output.joy_valid) {
+  if (output.joy_state == JoyState::Unusable) {
     RCLCPP_INFO_THROTTLE(
       get_logger(), *get_clock(), waiting_log_throttle_ms,
       "Waiting for a joystick message that covers the configured axes and buttons.");
   }
-  if (output.coasting != was_coasting_) {
-    if (output.coasting) {
-      RCLCPP_WARN(
-        get_logger(), "No joystick message: coasting (accelerator released, steering kept).");
-    } else if (output.joy_valid) {
-      RCLCPP_INFO(get_logger(), "Joystick messages are back.");
-    } else {
-      RCLCPP_WARN(get_logger(), "No joystick message: stop command.");
+  if (output.joy_state != last_joy_state_) {
+    switch (output.joy_state) {
+      case JoyState::Alive:
+        RCLCPP_INFO(get_logger(), "Joystick: messages are arriving.");
+        break;
+      case JoyState::Coasting:
+        RCLCPP_WARN(
+          get_logger(),
+          "Joystick: no message, coasting (accelerator released, steering and brake kept).");
+        break;
+      case JoyState::Unusable:
+        RCLCPP_WARN(get_logger(), "Joystick: no usable message, stop command.");
+        break;
     }
-    was_coasting_ = output.coasting;
+    last_joy_state_ = output.joy_state;
   }
   if (output.stopped != was_stopped_) {
     RCLCPP_INFO(get_logger(), output.stopped ? "Manual stop: on" : "Manual stop: released");

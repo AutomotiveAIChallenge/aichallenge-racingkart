@@ -49,7 +49,7 @@ private:
   PedalConverter pedal_converter_;
   double steer_angle_range_;  // tire angle [rad] at the steering ratio 1.0
   bool was_stopped_{false};
-  bool was_coasting_{false};
+  JoyState last_joy_state_{JoyState::Unusable};
 
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub_;
   rclcpp::Publisher<AckermannControlCommand>::SharedPtr control_cmd_pub_;

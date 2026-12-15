@@ -85,92 +85,98 @@ bool ManualController::are_all_pressed(const std::vector<int> & buttons) const
            });
 }
 
+JoyState ManualController::get_joy_state(const double now_sec) const
+{
+  // Time since the last joystick message. A clock that jumped back is not a loss.
+  const double elapsed_sec = std::max(0.0, now_sec - joy_receive_time_sec_);
+  if (!is_joy_valid() || elapsed_sec > config_.joy_lost_brake_timeout_sec) {
+    return JoyState::Unusable;
+  }
+  return elapsed_sec > config_.joy_lost_coast_timeout_sec ? JoyState::Coasting : JoyState::Alive;
+}
+
 // Same order as the vehicle driver: the release is checked before the stop buttons are read, so a
 // stop button that is held wins over a release that matures in the same cycle.
-void ManualController::update_stop_state(const double now_sec)
+void ManualController::update_stop_state(const JoyState joy_state, const double now_sec)
 {
-  if (stopped_ && are_all_pressed(config_.mapping.stop_release_buttons)) {
-    if (!release_hold_start_sec_) {
-      release_hold_start_sec_ = now_sec;
-    } else if (now_sec - *release_hold_start_sec_ >= config_.stop_release_hold_sec) {
-      stopped_ = false;
-      release_hold_start_sec_.reset();
-    }
-  } else {
+  // The release is counted only while messages are arriving.
+  const bool is_releasing = joy_state == JoyState::Alive && stopped_ &&
+    are_all_pressed(config_.mapping.stop_release_buttons);
+  if (!is_releasing) {
+    release_hold_start_sec_.reset();
+  } else if (!release_hold_start_sec_) {
+    release_hold_start_sec_ = now_sec;
+  } else if (now_sec - *release_hold_start_sec_ >= config_.stop_release_hold_sec) {
+    stopped_ = false;
     release_hold_start_sec_.reset();
   }
-  if (is_any_pressed(config_.mapping.stop_buttons)) {
+  // While coasting too: the last message arrived while the link was up.
+  if (joy_state != JoyState::Unusable && is_any_pressed(config_.mapping.stop_buttons)) {
     stopped_ = true;
   }
 }
 
+std::optional<std::uint8_t> ManualController::read_gear_request() const
+{
+  const auto & mapping = config_.mapping;
+  if (joy_->axes[mapping.gear_neutral_axis] > dpad_threshold) {
+    return GearCommand::NEUTRAL;
+  }
+  if (joy_->axes[mapping.gear_drive_reverse_axis] > dpad_threshold) {
+    return GearCommand::DRIVE;
+  }
+  if (joy_->axes[mapping.gear_drive_reverse_axis] < -dpad_threshold) {
+    return GearCommand::REVERSE;
+  }
+  return std::nullopt;
+}
+
+std::optional<std::uint8_t> ManualController::read_mode_request() const
+{
+  const auto & mapping = config_.mapping;
+  if (joy_->buttons[mapping.manual_button] != 0) {
+    return ControlModeReport::MANUAL;
+  }
+  if (joy_->buttons[mapping.steer_only_button] != 0) {
+    return ControlModeReport::AUTONOMOUS_STEER_ONLY;
+  }
+  if (joy_->buttons[mapping.autonomous_button] != 0) {
+    return ControlModeReport::AUTONOMOUS;
+  }
+  return std::nullopt;
+}
+
 ManualOutput ManualController::update(const double now_sec)
 {
+  const JoyState joy_state = get_joy_state(now_sec);
+  update_stop_state(joy_state, now_sec);
+
   ManualOutput output;  // the stop command, without any request
+  output.joy_state = joy_state;
   output.stopped = stopped_;
   if (stopped_) {
     // The stop state does not depend on the joystick: MANUAL keeps being requested.
     output.mode_request = ControlModeReport::MANUAL;
   }
-
-  // Time since the last joystick message. A clock that jumped back is not a loss.
-  const double elapsed_sec = std::max(0.0, now_sec - joy_receive_time_sec_);
-  if (!is_joy_valid() || elapsed_sec > config_.joy_lost_brake_timeout_sec) {
-    release_hold_start_sec_.reset();
+  if (joy_state == JoyState::Alive) {
+    // The gear can be requested in the stop state too.
+    output.gear_request = read_gear_request();
+  }
+  if (joy_state == JoyState::Unusable || stopped_) {
     return output;
   }
-  output.joy_valid = true;
 
   const auto & mapping = config_.mapping;
-  const bool is_lost = elapsed_sec > config_.joy_lost_coast_timeout_sec;
-  if (is_lost) {
-    // The last message arrived while the link was up, so its stop buttons are honoured, but the
-    // release is counted only while messages are arriving.
-    release_hold_start_sec_.reset();
-    if (is_any_pressed(mapping.stop_buttons)) {
-      stopped_ = true;
-    }
-  } else {
-    update_stop_state(now_sec);
-  }
-  output.stopped = stopped_;
-
-  if (!is_lost) {
-    if (joy_->axes[mapping.gear_neutral_axis] > dpad_threshold) {
-      output.gear_request = GearCommand::NEUTRAL;
-    } else if (joy_->axes[mapping.gear_drive_reverse_axis] > dpad_threshold) {
-      output.gear_request = GearCommand::DRIVE;
-    } else if (joy_->axes[mapping.gear_drive_reverse_axis] < -dpad_threshold) {
-      output.gear_request = GearCommand::REVERSE;
-    }
-  }
-
-  if (stopped_) {
-    output.mode_request = ControlModeReport::MANUAL;
-    return output;
-  }
-  output.mode_request.reset();
-
   output.steer_ratio = std::clamp(
     static_cast<double>(joy_->axes[mapping.steer_axis]), -config_.max_steer_ratio,
     config_.max_steer_ratio);
   output.brake_ratio = trigger_to_ratio(joy_->axes[mapping.brake_axis], mapping);
-  if (is_lost) {
-    // Coasting: the accelerator is released, the steering and the brake keep their last value, and
-    // the buttons of the last message request nothing.
-    output.coasting = true;
+  if (joy_state == JoyState::Coasting) {
     output.accel_ratio = 0.0;
     return output;
   }
   output.accel_ratio = trigger_to_ratio(joy_->axes[mapping.accel_axis], mapping);
-
-  if (joy_->buttons[mapping.manual_button] != 0) {
-    output.mode_request = ControlModeReport::MANUAL;
-  } else if (joy_->buttons[mapping.steer_only_button] != 0) {
-    output.mode_request = ControlModeReport::AUTONOMOUS_STEER_ONLY;
-  } else if (joy_->buttons[mapping.autonomous_button] != 0) {
-    output.mode_request = ControlModeReport::AUTONOMOUS;
-  }
+  output.mode_request = read_mode_request();
   return output;
 }
 

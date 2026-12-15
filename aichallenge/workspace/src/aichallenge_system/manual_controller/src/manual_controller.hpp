@@ -63,17 +63,25 @@ struct ManualControllerConfig
   double joy_lost_brake_timeout_sec;
 };
 
+// State of the joystick input, decided once per cycle.
+enum class JoyState {
+  // No usable message: none has been received, the last one does not cover every index of the
+  // mapping, or none has arrived for joy_lost_brake_timeout_sec. The command is the stop command
+  // and nothing is read from the joystick.
+  Unusable,
+  // Messages are arriving: the last one is used as it is.
+  Alive,
+  // No message has arrived for joy_lost_coast_timeout_sec: the accelerator is released, the
+  // steering and the brake keep their last value, and nothing is requested from the buttons or the
+  // D-pad. The stop buttons of the last message are still honoured.
+  Coasting,
+};
+
 struct ManualOutput
 {
-  // False until a joystick message whose axes and buttons cover every index of the mapping has
-  // been received, and again when none has arrived for joy_lost_brake_timeout_sec. The command is
-  // then the stop command below and there is no request.
-  bool joy_valid{false};
-  // True while coasting because no joystick message has arrived for joy_lost_coast_timeout_sec: the
-  // accelerator is released, the steering and the brake keep their last value, and there is no
-  // request from the buttons or the D-pad.
-  bool coasting{false};
-  // True in the stop state. The command is then the stop command below.
+  JoyState joy_state{JoyState::Unusable};
+  // True in the stop state. The command is then the stop command below and MANUAL is requested,
+  // whatever the state of the joystick.
   bool stopped{false};
 
   // Driving command as ratios. The stop command is steer 0, accelerator 0 and full brake.
@@ -105,9 +113,12 @@ public:
 
 private:
   bool is_joy_valid() const;
+  JoyState get_joy_state(double now_sec) const;
   bool is_any_pressed(const std::vector<int> & buttons) const;
   bool are_all_pressed(const std::vector<int> & buttons) const;
-  void update_stop_state(double now_sec);
+  void update_stop_state(JoyState joy_state, double now_sec);
+  std::optional<std::uint8_t> read_gear_request() const;
+  std::optional<std::uint8_t> read_mode_request() const;
 
   ManualControllerConfig config_;
   std::optional<sensor_msgs::msg::Joy> joy_;
