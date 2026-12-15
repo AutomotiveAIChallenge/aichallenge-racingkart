@@ -8,7 +8,9 @@
     <arg name="capture" default="false"/>
     <arg name="rosbag" default="false"/>
     <arg name="domain_id" default="0"/>
-    <arg name="manual_input_source" default="$(eval &quot;'joy' if '$(var simulation)' == 'true' else 'none'&quot;)" description="joystick input of the manual controller: joy | keyboard | keyboard_x11 | none"/>
+    <let name="default_manual_input_source" value="none"/>
+    <let name="default_manual_input_source" value="joy" if="$(var simulation)"/>
+    <arg name="manual_input_source" default="$(var default_manual_input_source)" description="joystick input of the manual controller: joy | keyboard | keyboard_x11 | none"/>
 
     <let name="domain_id" value="$(var domain_id)"/>
     <let name="rviz_config" value="$(find-pkg-share aichallenge_system_launch)/config/autoware_vehicle.rviz"/>
