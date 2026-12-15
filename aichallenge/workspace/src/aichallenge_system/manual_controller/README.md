@@ -39,6 +39,8 @@ joy（またはキーボード）から、手動走行の制御指令・ギア�
 
 アクセルとブレーキの表（`accel.*`、`brake.*`）は、`aichallenge_submit_launch/data/` の `accel_map.csv` と `brake_map.csv` の点を書き写したものである。マップを変更したら、この表も手で直す。
 
+シミュレーションでは、`config/manual_controller.awsim.param.yaml` をあとから読み込み、アクセルとブレーキの表（`accel.*`、`brake.*`）を置き換える。AWSIM は加速度をそのまま使うので、ペダルを離したときを 0.0 m/s²、アクセル全開を 0.7 m/s²、全ブレーキを -1.6 m/s² にしている。0.7 と -1.6 は、リファレンスの MPC の加速度指令の上下限（`multi_purpose_mpc_ros` の `config.yaml` の `mpc.a_max` と `mpc.a_min`）である。これらを変更したら、この値も手で直す。launch の引数 `simulation` が真のときに読み込まれる。
+
 別の機種のゲームパッドを使うときは、`joy.*` の番号を書き換える。アクセルとブレーキの軸が、離したときに +1、全押しで -1 以外の値を出す機種では、`joy.trigger_released_value` と `joy.trigger_pressed_value` も書き換える。その間の値は、割合 0 から 1 に直線で換算する。トリガーがボタンとして出る機種には対応していない。
 
 ## launch の引数
@@ -53,6 +55,7 @@ launch の引数は、同じ範囲で読み込まれるほかの launch ファ�
 | `manual_controller_output_control_cmd` | `/control/cmd_selector/manual/control_cmd` | 制御指令の出力先 |
 | `manual_controller_output_gear_cmd` | `/control/cmd_selector/manual/gear_cmd` | ギア指令の出力先 |
 | `manual_controller_output_control_mode_request` | `/control/cmd_selector/control_mode_request` | モード要求の出力先 |
+| `simulation` | `false` | シミュレーションか。真なら、AWSIM 用のアクセルとブレーキの表を使い、joy の入力元の既定値を `joy` にする |
 | `use_sim_time` | `false` | シミュレーションの時刻を使うか |
 
 ## 構成

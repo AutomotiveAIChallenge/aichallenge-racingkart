@@ -42,6 +42,9 @@ using sensor_msgs::msg::Joy;
 constexpr std::chrono::seconds timeout{10};
 // The parameter file shipped with the package (CONFIG_DIR is set by CMake).
 const std::string param_file = std::string(CONFIG_DIR) + "/manual_controller.param.yaml";
+// The values for the simulation, loaded after it.
+const std::string awsim_param_file =
+  std::string(CONFIG_DIR) + "/manual_controller.awsim.param.yaml";
 // Values of the parameter file, checked through the published command.
 constexpr double steer_angle_range = 0.6981317;  // 40 deg
 constexpr double coast_acceleration = -0.50;
@@ -86,8 +89,13 @@ class NodeHarness
 {
 public:
   explicit NodeHarness(const std::vector<rclcpp::Parameter> & parameter_overrides = {})
+  : NodeHarness(make_options(parameter_overrides))
   {
-    node_ = std::make_shared<ManualControllerNode>(make_options(parameter_overrides));
+  }
+
+  explicit NodeHarness(const rclcpp::NodeOptions & options)
+  {
+    node_ = std::make_shared<ManualControllerNode>(options);
 
     io_node_ = std::make_shared<rclcpp::Node>("manual_controller_node_test");
     joy_pub_ = io_node_->create_publisher<Joy>("/control/manual_controller/joy", 1);
@@ -116,7 +124,7 @@ public:
 
   static rclcpp::NodeOptions make_options(
     const std::vector<rclcpp::Parameter> & parameter_overrides = {},
-    const bool with_param_file = true)
+    const bool with_param_file = true, const std::string & override_param_file = "")
   {
     std::vector<std::string> arguments{
       "--ros-args", "-r", "__ns:=/control", "-r",
@@ -126,6 +134,10 @@ public:
     if (with_param_file) {
       arguments.push_back("--params-file");
       arguments.push_back(param_file);
+    }
+    if (!override_param_file.empty()) {
+      arguments.push_back("--params-file");
+      arguments.push_back(override_param_file);
     }
     return rclcpp::NodeOptions().arguments(arguments).parameter_overrides(parameter_overrides);
   }
@@ -309,6 +321,22 @@ TEST_F(ManualControllerNodeTest, ConvertsThePedalsWithTheTables)
   EXPECT_TRUE(harness.spin_until_acceleration(full_brake_acceleration, brake));
   EXPECT_TRUE(harness.spin_until_acceleration(coast_acceleration, make_neutral_joy()));
   EXPECT_TRUE(harness.spin_until_acceleration(full_brake_acceleration, both));  // brake first
+}
+
+// In the simulation the parameter file for AWSIM is loaded after the shipped one: the released
+// pedals coast with no deceleration command, and the fully pressed accelerator and brake are the
+// limits of the reference MPC controller.
+TEST_F(ManualControllerNodeTest, ConvertsThePedalsWithTheTablesForAwsim)
+{
+  NodeHarness harness(NodeHarness::make_options({}, true, awsim_param_file));
+  Joy accel = make_neutral_joy();
+  accel.axes[f310::right_trigger] = -1.0F;
+  Joy brake = make_neutral_joy();
+  brake.axes[f310::left_trigger] = -1.0F;
+
+  EXPECT_TRUE(harness.spin_until_acceleration(0.7, accel));
+  EXPECT_TRUE(harness.spin_until_acceleration(0.0, make_neutral_joy()));
+  EXPECT_TRUE(harness.spin_until_acceleration(-1.6, brake));
 }
 
 // ---------------------------------------------------------------------------------------------
