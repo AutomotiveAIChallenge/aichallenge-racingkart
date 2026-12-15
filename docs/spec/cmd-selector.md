@@ -221,4 +221,6 @@ joy のノードは `/control/joy` という名前で起動し、`/control/manua
 | `manual_controller` | `test_keyboard_joy` | キーボードから作る joy |
 | `manual_controller` | `test_manual_controller_node` | 同梱の設定ファイルでの起動、トピック名、指令への換算、要求、停止と解除 |
 
-CI はビルドだけを行い、テストは実行しない。手元で `colcon test --packages-select cmd_selector manual_controller` を実行する。
+CI はビルドだけを行い、テストは実行しない。手元で `colcon test --executor sequential --packages-select cmd_selector manual_controller` を実行する。
+
+`--executor sequential` は 2 つのパッケージのテストを順番に実行するために付ける。環境変数 `ROS_DOMAIN_ID` が設定されていると（開発用コンテナでは設定されている）、テストごとの ROS ドメインの分離が働かない。この状態で 2 つのパッケージのテストを並列に実行すると、ノードのテストどうしが同じトピックで干渉して失敗する。
