@@ -8,6 +8,7 @@
     <arg name="capture" default="false"/>
     <arg name="rosbag" default="false"/>
     <arg name="domain_id" default="0"/>
+    <arg name="manual_input_source" default="$(eval &quot;'joy' if '$(var simulation)' == 'true' else 'none'&quot;)" description="joystick input of the manual controller: joy | keyboard | keyboard_x11 | none"/>
 
     <let name="domain_id" value="$(var domain_id)"/>
     <let name="rviz_config" value="$(find-pkg-share aichallenge_system_launch)/config/autoware_vehicle.rviz"/>
@@ -23,6 +24,7 @@
     <log message=" - capture: $(var capture)"/>
     <log message=" - rosbag: $(var rosbag)"/>
     <log message=" - domain_id: $(var domain_id)"/>
+    <log message=" - manual_input_source: $(var manual_input_source)"/>
 
     <!-- Main module of AI challenge 2025. -->
     <include file="$(find-pkg-share aichallenge_submit_launch)/launch/aichallenge_submit.launch.xml" >
@@ -31,6 +33,30 @@
         <arg name="sensor_model" value="$(var sensor_model)"/>
         <arg name="launch_vehicle_interface" value="$(var launch_vehicle_interface)"/>
     </include>
+
+    <!-- Command selector: chooses the control and gear commands sent to the vehicle from the
+         autonomous and manual inputs. It starts in autonomous mode in simulation and in manual
+         mode on the vehicle. -->
+    <let name="initial_control_mode" value="manual"/>
+    <let name="initial_control_mode" value="autonomous" if="$(var simulation)"/>
+    <group>
+        <include file="$(find-pkg-share cmd_selector)/launch/cmd_selector.launch.xml">
+            <arg name="use_sim_time" value="$(var use_sim_time)"/>
+            <arg name="cmd_selector_initial_mode" value="$(var initial_control_mode)"/>
+        </include>
+    </group>
+
+    <!-- Manual controller: turns the joystick of the participant into the manual command and the
+         mode request for the command selector. In simulation the gamepad is read on this
+         computer (manual_input_source: joy, or keyboard / keyboard_x11 to drive with the
+         keyboard); on the vehicle the joystick messages arrive from the computer of the
+         participant (none). -->
+    <group>
+        <include file="$(find-pkg-share manual_controller)/launch/manual_controller.launch.xml">
+            <arg name="use_sim_time" value="$(var use_sim_time)"/>
+            <arg name="manual_controller_input_source" value="$(var manual_input_source)"/>
+        </include>
+    </group>
 
     <!-- Visualization. -->
     <group if="$(var run_rviz)">

@@ -49,7 +49,7 @@
 遠隔操作側（joy の中継・車両選択・緊急停止・遠隔 RViz）は
 [aichallenge-racingkart-remote](https://github.com/AutomotiveAIChallenge/aichallenge-racingkart-remote)
 が担当し、`racing_kart_manager` として実装・仕様化されている。本 spec はそこに触れない。
-参加者 joy と遠隔SD joy の優先度解決は `racing_kart_interface` 側（muxer）の責務である。
+遠隔SD joy（`/racing_kart/sd/joy`）は driver に直接入り、緊急停止と driver のモード切替を担う。参加者 joy は driver には入らず、Autoware 側の手動コントローラ（`/control/manual_controller/joy`）に入る（[cmd-selector.md](cmd-selector.md)）。
 
 | 領域 | 担当 |
 |------|------|

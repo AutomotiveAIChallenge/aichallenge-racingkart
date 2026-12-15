@@ -1,0 +1,205 @@
+# 手動走行と自動走行の切り替え（cmd_selector / manual_controller）
+
+走行中に手動走行と自動走行を切り替え、どちらで走っているかを記録するための仕組み。シミュレーションと実車で同じ経路・同じ操作にしている。
+
+## 目的
+
+- 走行中に手動走行と自動走行を切り替えられるようにする。
+- 手動に切り替えた回数と時間を、あとから集計できるように記録する。
+- シミュレーション大会と実車大会で、仕組みと集計を共通にする。
+
+範囲は「運転モードをトピックとログに出す」までで、集計そのものは含まない。AWSIM と実車 driver（`racing_kart_interface`）は変更していない。
+
+## 構成
+
+`aichallenge_system` の 2 つのノードが担う。どちらも `aichallenge_system.launch.xml` から、シミュレーションでも実車でも常時起動する。
+
+| ノード | パッケージ | 役割 |
+|---|---|---|
+| `/control/cmd_selector` | `cmd_selector` | 自動と手動の制御指令・ギア指令を選んで車両へ転送する。運転モードを持ち、周期的に出す |
+| `/control/manual_controller` | `manual_controller` | joy（またはキーボード）から、手動の制御指令・ギア指令・運転モードの切替要求を作る |
+
+```text
+control (mpc など) ─▶ /control/cmd_selector/auto0/control_cmd ───┐
+                      /control/cmd_selector/auto0/gear_cmd ──────┤
+                                                                 ├─▶ cmd_selector
+joy ─▶ manual_controller ─▶ /control/cmd_selector/manual/control_cmd ─┤
+                            /control/cmd_selector/manual/gear_cmd ────┤
+                            /control/cmd_selector/control_mode_request┘
+
+cmd_selector ─┬─▶ /control/command/control_cmd ─┬─▶ AWSIM                                          (sim)
+              │                                 └─▶ raw_vehicle_cmd_converter ─▶ actuation_cmd ─▶ driver (実車)
+              ├─▶ /control/command/gear_cmd ─────▶ AWSIM (sim) / driver (実車)
+              └─▶ /control/cmd_selector/control_mode
+```
+
+AWSIM と実車の変換ノードが受けるトピック（`/control/command/control_cmd`、`/control/command/gear_cmd`）は、この仕組みを入れる前と同じ名前である。
+
+## トピック
+
+| トピック | 型 | 向き |
+|---|---|---|
+| `/control/cmd_selector/auto<N>/control_cmd`（N = 0, 1, 2） | `autoware_auto_control_msgs/AckermannControlCommand` | 自動側のコントローラ → `cmd_selector` |
+| `/control/cmd_selector/auto<N>/gear_cmd`（N = 0, 1, 2） | `autoware_auto_vehicle_msgs/GearCommand` | 自動側のコントローラ → `cmd_selector` |
+| `/control/cmd_selector/manual/control_cmd` | `AckermannControlCommand` | `manual_controller` → `cmd_selector` |
+| `/control/cmd_selector/manual/gear_cmd` | `GearCommand` | `manual_controller` → `cmd_selector` |
+| `/control/cmd_selector/control_mode_request` | `autoware_auto_vehicle_msgs/ControlModeReport` | `manual_controller` → `cmd_selector` |
+| `/control/cmd_selector/auto_input_request` | `std_msgs/UInt8`（0〜2） | 参加者のノード → `cmd_selector` |
+| `/control/cmd_selector/control_mode` | `ControlModeReport` | `cmd_selector` → 集計・rosbag・参加者 PC |
+| `/control/cmd_selector/auto_input` | `std_msgs/UInt8` | `cmd_selector` → rosbag |
+| `/control/command/control_cmd` | `AckermannControlCommand` | `cmd_selector` → AWSIM / 変換ノード |
+| `/control/command/gear_cmd` | `GearCommand` | `cmd_selector` → AWSIM / driver |
+| `/control/manual_controller/joy` | `sensor_msgs/Joy` | joy のノード → `manual_controller` |
+
+各コントローラ（mpc、pure_pursuit、tiny_lidar_net、pilot_net）は、`aichallenge_submit_launch/launch/control/*.launch.xml` の remap で `auto0` に出力している。コントローラのソースは変えていない。
+
+## cmd_selector
+
+### 運転モード
+
+運転モードは `cmd_selector` が持つ。`control_mode_request` を 1 回でも受ければ切り替えて保持する。
+
+| モード | 制御指令 | ギア指令 |
+|---|---|---|
+| `AUTONOMOUS` | 選択中の自動入力をそのまま転送する | 選択中の自動入力のものだけ転送する |
+| `AUTONOMOUS_STEER_ONLY` | 選択中の自動入力の操舵に、手動の最新の加減速を組み合わせて転送する。手動の指令をまだ受けていなければ転送しない | 手動のものだけ転送する |
+| `MANUAL` | 手動の指令をそのまま転送する | 手動のものだけ転送する |
+
+- 起動時のモードは launch の引数で決まる。`simulation` が真なら `AUTONOMOUS`、偽なら `MANUAL`。
+- 対応していないモード（`AUTONOMOUS_VELOCITY_ONLY` など）の要求は無視し、警告ログを出す。
+- 無効だった側のギア指令は捨てる。モードを切り替えても、後から適用しない。
+
+### 自動入力の選択
+
+自動側の入力は `auto0`〜`auto2` の 3 つある。スタック回避用やパーキング用など、通常とは別のコントローラを併用するためのもので、`auto_input_request` で使う入力を選ぶ。既定は 0。運転モードとは独立していて、手動走行の集計には関係しない。
+
+### 転送のしかた
+
+指令は、受信したその場で転送する。タイマーでは出さず、時刻も書き換えない。そのため、周期と時刻はコントローラが出したままになる。選ばれていない入力は何も転送しない。
+
+### 状態の出力
+
+`/control/cmd_selector/control_mode` を 20 Hz で周期的に出す。時刻は現在時刻。実車 driver と AWSIM が出す `/vehicle/status/control_mode` と同じ型・同じ出し方なので、手動走行の回数と時間は、どちらのトピックにも同じ処理で数えられる。
+
+| トピック | 表すもの |
+|---|---|
+| `/control/cmd_selector/control_mode` | 参加者の運転モード。集計に使う。`AUTONOMOUS_STEER_ONLY` は自動として数える |
+| `/vehicle/status/control_mode` | 実車では driver のモード（運営の介入）、シミュレーションでは AWSIM 自身の入力モード |
+
+モードが変わったときは、`Control mode: AUTONOMOUS -> MANUAL` のようにログにも出す。
+
+### 混在の検知
+
+出力トピック（`/control/command/control_cmd`、`/control/command/gear_cmd`）に `cmd_selector` 以外の publisher が居ると、5 秒おきに警告ログを出す。コントローラが `auto0` ではなく出力トピックに直接出していると、セレクタを通らないので、手動走行に切り替えても自動の指令が混ざる。
+
+### パラメータ（`cmd_selector/config/cmd_selector.param.yaml`）
+
+| 名前 | 内容 |
+|---|---|
+| `initial_mode` | 起動時のモード。`manual` / `autonomous_steer_only` / `autonomous`。launch の引数 `cmd_selector_initial_mode` で上書きされる |
+| `control_mode_publish_rate` | 状態を出す周期 [Hz] |
+
+## manual_controller
+
+### 操作
+
+実車 driver の手動走行と同じ操作にしている。既定の割り当ては Logitech Gamepad F310 である。
+
+| 操作 | ゲームパッド | キーボード | 動作 |
+|---|---|---|---|
+| 手動 | A | z | `MANUAL` を要求する |
+| 操舵のみ自動 | X | x | `AUTONOMOUS_STEER_ONLY` を要求する |
+| 自動 | Y | v | `AUTONOMOUS` を要求する |
+| 操舵 | 左スティック横 | a / d、← / → | 操舵の割合。上限は 0.9 |
+| アクセル | 右トリガ | w、↑ | アクセルの割合（0〜1） |
+| ブレーキ | 左トリガ | s、↓ | ブレーキの割合（0〜1） |
+| ギア N | 十字キー横（軸の値が +1 の向き） | n | `NEUTRAL` |
+| ギア D / R | 十字キー上 / 下 | f / b | `DRIVE` / `REVERSE` |
+| 停止 | LB / RB / START / BACK | なし | 停止状態に入る |
+| 停止の解除 | 左右スティックの押し込みを 3 秒 | なし | 停止状態を抜ける |
+
+- モードの切替要求は、ボタンを押している間、毎回送る。1 回取りこぼしても切り替わる。
+- 複数のモードボタンを同時に押したときは、手動、操舵のみ自動、自動の順で優先する。
+- ギア指令は、運転モードが `AUTONOMOUS` のときは `cmd_selector` が転送しない。
+- 十字キーの横軸のどちら向きが +1 かは、実機では未確認である。実車 driver と同じ軸・同じ値で判定している。
+
+### 停止状態
+
+停止ボタンを押すと停止状態に入り、解除するまで続く。停止中は、スティックやトリガに関係なく、ブレーキ全開・操舵中立の指令を出し、毎回 `MANUAL` を要求する。ギア指令は出さない（十字キーでのギア選択は停止中も効く）。
+
+これは `manual_controller` だけの状態で、実車 driver の緊急停止とは別物である。Autoware 側のノードが動いていて、driver が自動モードのときにだけ効く。実車 driver の緊急停止と解除は、運営の joy だけが操作できる。
+
+### joy が無いとき
+
+- joy を一度も受けていない間と、割り当てた番号に届かない joy（軸やボタンが足りない）を受けている間は、停止指令（ブレーキ全開・操舵中立）を出し、要求は出さない。
+- joy の途絶は検知しない。最後に受けた joy を使い続ける。
+
+### 指令への換算
+
+指令は 20 Hz のタイマーで出す。
+
+- **舵角**: 操舵の割合 × `steer_angle_range`（0.698 rad = 40 度。実車 driver の操舵角の範囲）。
+- **加速度**: アクセルとブレーキの割合を、設定ファイルの折れ線の表で加速度に直す。表の値は `aichallenge_submit_launch/data/` の `accel_map.csv` と `brake_map.csv` の点である。実車では変換ノード（`raw_vehicle_cmd_converter`）が同じマップで踏み込み率に戻すので、ペダルがトリガどおりに動く。
+- ブレーキの割合が `brake_priority_threshold`（0.01）を超えていたら、アクセルを無視する。加速度は 1 つしか送れないためである。
+- 両方離すと、アクセルを離したときの加速度（-0.50 m/s²）になり、惰行する。
+
+表はマップの CSV から読み込んでいない。マップを変更したら、設定ファイルの表も手で直す必要がある。
+
+### パラメータ（`manual_controller/config/manual_controller.param.yaml`）
+
+| 名前 | 内容 |
+|---|---|
+| `publish_rate` | 指令を出す周期 [Hz] |
+| `steer_angle_range` | 操舵の割合 1.0 のときの舵角 [rad] |
+| `max_steer_ratio` | 操舵の割合の上限 |
+| `stop_release_hold_sec` | 停止の解除に必要な長押し時間 [s] |
+| `joy.*` | joy の軸とボタンの番号。別の機種を使うときに書き換える |
+| `accel.ratios` / `accel.accelerations` | アクセルの割合と加速度 [m/s²] の表 |
+| `brake.ratios` / `brake.accelerations` | ブレーキの割合と加速度 [m/s²] の表 |
+| `brake_priority_threshold` | ブレーキを優先する割合のしきい値 |
+
+## joy の入力元
+
+joy のノードは `/control/joy` という名前で起動し、`/control/manual_controller/joy` に出す。
+
+| 環境 | 入力元 | 起動のしかた |
+|---|---|---|
+| シミュレーション | Autoware のコンテナに繋いだゲームパッド | `aichallenge_system.launch.xml` が `joy_node` を起動する（`manual_input_source` の既定値 `joy`） |
+| シミュレーション（キーボード） | Autoware のコンテナから見えるキーボード | `manual_input_source` を `keyboard`（`/dev/input/event*` を読む）または `keyboard_x11`（X サーバから読む。リモートデスクトップ向け）にする |
+| 実車 | 参加者 PC のゲームパッド | 参加者 PC で `remote/joy.bash` を起動する。zenoh ブリッジ経由で車両に届く。車両側では joy のノードを起動しない（`manual_input_source` の既定値 `none`） |
+
+`manual_input_source` は `aichallenge_system.launch.xml` の引数である。
+
+キーボードの入力ノードは、選択中のウィンドウに関係なくキーを読む。有効にしている間は、ターミナルで同じキーを打ってもモードやギアが変わり、手動走行として記録される。キーの割り当ては、AWSIM が走行中に使うキー（1〜4、C、F1、F2）と重ならないようにしている。
+
+## 実車での流れ
+
+1. 車両の Autoware を起動すると、`cmd_selector` は `MANUAL` で起動する。参加者の joy が届くまでは、`manual_controller` の停止指令が出る。
+2. 参加者 PC で zenoh ブリッジと `remote/joy.bash` を起動する。
+3. 運営が driver を自動モードにする（遠隔操作の「レース開始」）。
+4. 参加者が自分の joy で Y を押すと、`cmd_selector` が `AUTONOMOUS` になり、コントローラの指令で走り出す。3 より先に押しておいてもよい。
+5. 走行中に A を押すと手動走行になり、Y で自動に戻る。
+
+参加者 PC には、`/control/cmd_selector/control_mode` も zenoh で届く。切り替わったかどうかを確認できる。
+
+## 制限事項
+
+- **強制力は無い。** 参加者のノードが `/control/command/control_cmd` に直接出せば、セレクタを通らない。記録できるのは、セレクタを通る手動走行だけである。
+- **AWSIM 本体の手動切替は別物。** AWSIM の UI で手動モードにした走行は、`cmd_selector` の状態には現れない。
+- **1 台の PC で複数台を動かすと、全車が同じゲームパッドを読む。** 車両ごとに別の PC で Autoware を動かす構成では起きない。
+- **実車では、運営が driver を自動モードにしている間だけ効く。** driver が手動モード、操舵のみ自動、緊急停止のときは、参加者側の指令は一部または全部が無視される。
+- **操舵の最大値は、実車 driver の手動より約 1 割小さい。** driver が自動経路の操舵を ±0.8 で制限しているためである（手動は ±0.9）。
+- **シミュレーションの手動走行は、最大加速が 0.60 m/s² になる。** 実車と同じ換算表を使っているためである。
+
+## テスト
+
+| パッケージ | テスト | 内容 |
+|---|---|---|
+| `cmd_selector` | `test_cmd_selector` | モード、自動入力の選択、指令とギアの選び方 |
+| `cmd_selector` | `test_cmd_selector_node` | パラメータ、トピック名、状態の周期出力、転送、混在の検知 |
+| `manual_controller` | `test_manual_controller` | joy の解釈（操舵、ペダル、モード要求、ギア要求、停止状態） |
+| `manual_controller` | `test_pedal_converter` | 割合から加速度への換算と、表の検査 |
+| `manual_controller` | `test_keyboard_joy` | キーボードから作る joy |
+| `manual_controller` | `test_manual_controller_node` | 同梱の設定ファイルでの起動、トピック名、指令への換算、要求、停止と解除 |
+
+CI はビルドだけを行い、テストは実行しない。手元で `colcon test --packages-select cmd_selector manual_controller` を実行する。

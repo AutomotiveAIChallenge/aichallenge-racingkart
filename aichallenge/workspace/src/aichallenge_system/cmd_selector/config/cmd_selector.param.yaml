@@ -1,0 +1,4 @@
+/**:
+  ros__parameters:
+    initial_mode: autonomous
+    control_mode_publish_rate: 20.0

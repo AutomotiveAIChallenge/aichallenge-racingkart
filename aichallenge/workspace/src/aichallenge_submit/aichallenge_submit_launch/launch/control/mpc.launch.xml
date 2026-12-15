@@ -14,6 +14,8 @@
     <param name="use_sim_time" value="$(var use_sim_time)"/>
     <param name="use_obstacle_avoidance" value="$(var use_obstacle_avoidance)"/>
     <param name="use_stats" value="false"/>
+    <!-- The command goes to the command selector, which forwards it to the vehicle. -->
+    <remap from="/control/command/control_cmd" to="/control/cmd_selector/auto0/control_cmd"/>
   </node>
 
   <node pkg="multi_purpose_mpc_ros" exec="mpc_controller_node" if="$(var use_cpp_mpc)"
@@ -22,5 +24,7 @@
     <param name="use_obstacle_avoidance" value="$(var use_obstacle_avoidance)"/>
     <param name="use_stats" value="false"/>
     <param name="config_path" value="$(find-pkg-share multi_purpose_mpc_ros)/config/$(var config_file)"/>
+    <!-- The command goes to the command selector, which forwards it to the vehicle. -->
+    <remap from="/control/command/control_cmd" to="/control/cmd_selector/auto0/control_cmd"/>
   </node>
 </launch>
