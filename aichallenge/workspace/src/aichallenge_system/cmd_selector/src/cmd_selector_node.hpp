@@ -17,7 +17,8 @@
 //                                                       /control/command/control_cmd
 //     ~/output/gear_cmd        GearCommand              selected gear, remapped to
 //                                                       /control/command/gear_cmd
-//     ~/control_mode           ControlModeReport        current driving mode, published periodically
+//     ~/control_mode           ControlModeReport        current driving mode, published
+//                                                       periodically
 //     ~/auto_input             std_msgs/UInt8           selected autonomous input, same period
 //
 // The commands are forwarded in the subscription callbacks, not on a timer, so their period and

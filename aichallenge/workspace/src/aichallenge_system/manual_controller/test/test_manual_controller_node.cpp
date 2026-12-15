@@ -396,7 +396,8 @@ TEST_F(ManualControllerNodeTest, CoastsThenStopsWhenTheJoyIsLost)
       return std::abs(harness.control_cmd_->longitudinal.acceleration - coast_acceleration) <
              tolerance;
     }));
-  EXPECT_NEAR(harness.control_cmd_->lateral.steering_tire_angle, 0.5 * steer_angle_range, tolerance);
+  EXPECT_NEAR(
+    harness.control_cmd_->lateral.steering_tire_angle, 0.5 * steer_angle_range, tolerance);
 
   ASSERT_TRUE(harness.spin_until([&harness]() {
       return std::abs(

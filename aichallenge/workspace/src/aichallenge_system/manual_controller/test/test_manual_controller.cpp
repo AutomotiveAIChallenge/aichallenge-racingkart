@@ -471,7 +471,8 @@ TEST(ManualControllerStop, NeedsBothReleaseButtons)
   update_with(controller, make_joy_with_buttons({f310::button_rb}), 0.0);
 
   update_with(controller, make_joy_with_buttons({f310::button_left_stick}), 10.0);
-  EXPECT_TRUE(update_with(controller, make_joy_with_buttons({f310::button_left_stick}), 20.0).stopped);
+  EXPECT_TRUE(
+    update_with(controller, make_joy_with_buttons({f310::button_left_stick}), 20.0).stopped);
   update_with(controller, make_joy_with_buttons({f310::button_right_stick}), 30.0);
   EXPECT_TRUE(
     update_with(controller, make_joy_with_buttons({f310::button_right_stick}), 40.0).stopped);

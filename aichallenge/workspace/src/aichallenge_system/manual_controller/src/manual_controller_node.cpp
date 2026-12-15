@@ -32,9 +32,12 @@ ManualControllerNode::ManualControllerNode(const rclcpp::NodeOptions & options)
   }
 
   joy_sub_ = create_subscription<sensor_msgs::msg::Joy>(
-    "~/joy", rclcpp::QoS(1), [this](const sensor_msgs::msg::Joy & msg) { controller_.set_joy(msg, now().seconds()); });
+    "~/joy", rclcpp::QoS(1), [this](const sensor_msgs::msg::Joy & msg) {
+      controller_.set_joy(msg, now().seconds());
+    });
 
-  control_cmd_pub_ = create_publisher<AckermannControlCommand>("~/output/control_cmd", rclcpp::QoS(1));
+  control_cmd_pub_ =
+    create_publisher<AckermannControlCommand>("~/output/control_cmd", rclcpp::QoS(1));
   gear_cmd_pub_ = create_publisher<GearCommand>("~/output/gear_cmd", rclcpp::QoS(1));
   control_mode_request_pub_ =
     create_publisher<ControlModeReport>("~/output/control_mode_request", rclcpp::QoS(10));
@@ -42,7 +45,8 @@ ManualControllerNode::ManualControllerNode(const rclcpp::NodeOptions & options)
   // rclcpp::create_timer() with the clock of the node follows use_sim_time, unlike
   // create_wall_timer().
   timer_ = rclcpp::create_timer(
-    this, get_clock(), rclcpp::Duration::from_seconds(1.0 / publish_rate), [this]() { on_timer(); });
+    this, get_clock(), rclcpp::Duration::from_seconds(1.0 / publish_rate),
+    [this]() { on_timer(); });
 }
 
 ManualControllerConfig ManualControllerNode::declare_controller_config()

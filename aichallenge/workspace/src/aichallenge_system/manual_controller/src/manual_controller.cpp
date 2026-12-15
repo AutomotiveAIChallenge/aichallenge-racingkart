@@ -74,8 +74,9 @@ bool ManualController::is_joy_valid() const
 
 bool ManualController::is_any_pressed(const std::vector<int> & buttons) const
 {
-  return std::any_of(
-    buttons.begin(), buttons.end(), [this](const int button) { return joy_->buttons[button] != 0; });
+  return std::any_of(buttons.begin(), buttons.end(), [this](const int button) {
+             return joy_->buttons[button] != 0;
+           });
 }
 
 bool ManualController::are_all_pressed(const std::vector<int> & buttons) const

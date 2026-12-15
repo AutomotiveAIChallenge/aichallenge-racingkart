@@ -82,7 +82,8 @@ CmdSelectorNode::CmdSelectorNode(const rclcpp::NodeOptions & options)
   // rclcpp::create_timer() with the clock of the node follows use_sim_time, unlike
   // create_wall_timer().
   timer_ = rclcpp::create_timer(
-    this, get_clock(), rclcpp::Duration::from_seconds(1.0 / publish_rate), [this]() { on_timer(); });
+    this, get_clock(), rclcpp::Duration::from_seconds(1.0 / publish_rate),
+    [this]() { on_timer(); });
 
   RCLCPP_INFO(get_logger(), "Control mode: %s (initial)", mode_name(selector_.mode()));
 }
@@ -99,7 +100,8 @@ std::size_t CmdSelectorNode::count_foreign_gear_cmd_publishers() const
   return count > 0 ? count - 1 : 0;
 }
 
-void CmdSelectorNode::on_auto_control_cmd(const std::size_t index, const AckermannControlCommand & msg)
+void CmdSelectorNode::on_auto_control_cmd(
+  const std::size_t index, const AckermannControlCommand & msg)
 {
   if (const auto output = selector_.on_auto_control_cmd(index, msg)) {
     control_cmd_pub_->publish(*output);

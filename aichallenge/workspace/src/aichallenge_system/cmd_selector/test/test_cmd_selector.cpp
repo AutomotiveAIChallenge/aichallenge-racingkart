@@ -73,7 +73,8 @@ TEST(CmdSelectorMode, ChangesAndKeepsTheRequestedMode)
   EXPECT_EQ(selector.request_mode(ControlModeReport::MANUAL), RequestResult::Changed);
   EXPECT_EQ(selector.mode(), ControlModeReport::MANUAL);
 
-  EXPECT_EQ(selector.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY), RequestResult::Changed);
+  EXPECT_EQ(
+    selector.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY), RequestResult::Changed);
   EXPECT_EQ(selector.mode(), ControlModeReport::AUTONOMOUS_STEER_ONLY);
 
   EXPECT_EQ(selector.request_mode(ControlModeReport::AUTONOMOUS), RequestResult::Changed);
@@ -259,7 +260,8 @@ TEST(CmdSelectorControlCmd, SteerOnlyUsesAutoLateralReceivedInAnotherMode)
   CmdSelector selector(ControlModeReport::MANUAL);
   const auto auto_cmd = make_control_cmd(20);
   selector.on_auto_control_cmd(0, auto_cmd);
-  ASSERT_EQ(selector.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY), RequestResult::Changed);
+  ASSERT_EQ(
+    selector.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY), RequestResult::Changed);
 
   const auto output = selector.on_manual_control_cmd(make_control_cmd(10));
 
@@ -318,7 +320,8 @@ TEST(CmdSelectorControlCmd, SteerOnlyUsesManualLongitudinalReceivedInAnotherMode
   CmdSelector selector(ControlModeReport::AUTONOMOUS);
   const auto manual_cmd = make_control_cmd(10);
   selector.on_manual_control_cmd(manual_cmd);
-  ASSERT_EQ(selector.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY), RequestResult::Changed);
+  ASSERT_EQ(
+    selector.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY), RequestResult::Changed);
 
   const auto output = selector.on_auto_control_cmd(0, make_control_cmd(20));
 

@@ -12,7 +12,8 @@
 //     ~/output/gear_cmd              GearCommand              only in the cycles with a gear
 //                                                             request (D-pad)
 //     ~/output/control_mode_request  ControlModeReport        only in the cycles with a mode
-//                                                             request (mode button held, or stopped)
+//                                                             request (mode button held, or
+//                                                             stopped)
 //
 // The command is published on a timer, like the control loop of the vehicle driver, from the
 // latest joystick message. When the messages stop arriving, the controller coasts and then stops

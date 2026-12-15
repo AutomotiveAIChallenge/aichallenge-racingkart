@@ -27,7 +27,8 @@ sensor_msgs::msg::Joy make_joy(const KeyState & keys)
   joy.buttons.assign(num_buttons, 0);
 
   // Opposite keys cancel each other.
-  joy.axes[left_stick_horizontal] = (keys.steer_left ? 1.0F : 0.0F) - (keys.steer_right ? 1.0F : 0.0F);
+  joy.axes[left_stick_horizontal] =
+    (keys.steer_left ? 1.0F : 0.0F) - (keys.steer_right ? 1.0F : 0.0F);
   joy.axes[right_trigger] = keys.accel ? trigger_pressed : trigger_released;
   joy.axes[left_trigger] = keys.brake ? trigger_pressed : trigger_released;
   joy.axes[dpad_horizontal] = keys.gear_neutral ? 1.0F : 0.0F;
