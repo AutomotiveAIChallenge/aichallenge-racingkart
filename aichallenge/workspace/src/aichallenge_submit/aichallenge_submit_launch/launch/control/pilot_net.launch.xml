@@ -5,7 +5,8 @@
 
   <include file="$(find-pkg-share pilot_net_controller)/launch/pilot_net.launch.xml">
     <arg name="ckpt_path" value="$(var ckpt_path)"/>
-    <arg name="control_cmd_topic" value="/control/command/control_cmd"/>
+    <!-- The command goes to the command selector, which forwards it to the vehicle. -->
+    <arg name="control_cmd_topic" value="/control/cmd_selector/auto0/control_cmd"/>
     <arg name="use_sim_time" value="$(var use_sim_time)"/>
   </include>
 </launch>

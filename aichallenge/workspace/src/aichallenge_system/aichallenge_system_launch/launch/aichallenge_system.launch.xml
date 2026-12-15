@@ -32,6 +32,28 @@
         <arg name="launch_vehicle_interface" value="$(var launch_vehicle_interface)"/>
     </include>
 
+    <!-- Command selector: chooses the control and gear commands sent to the vehicle from the
+         autonomous and manual inputs. It starts in autonomous mode in simulation and in manual
+         mode on the vehicle. -->
+    <let name="initial_control_mode" value="manual"/>
+    <let name="initial_control_mode" value="autonomous" if="$(var simulation)"/>
+    <group>
+        <include file="$(find-pkg-share cmd_selector)/launch/cmd_selector.launch.xml">
+            <arg name="use_sim_time" value="$(var use_sim_time)"/>
+            <arg name="cmd_selector_initial_mode" value="$(var initial_control_mode)"/>
+        </include>
+    </group>
+
+    <!-- Manual controller: turns the joystick of the participant into the manual command and the
+         mode request for the command selector. Its launch file decides from `simulation` where
+         the joystick messages come from and which pedal tables are used. -->
+    <group>
+        <include file="$(find-pkg-share manual_controller)/launch/manual_controller.launch.xml">
+            <arg name="use_sim_time" value="$(var use_sim_time)"/>
+            <arg name="simulation" value="$(var simulation)"/>
+        </include>
+    </group>
+
     <!-- Visualization. -->
     <group if="$(var run_rviz)">
         <node pkg="rviz2" exec="rviz2" name="rviz2" output="screen" args="-d $(var rviz_config) -s $(find-pkg-share aichallenge_system_launch)/rviz/image/autoware.png"/>
