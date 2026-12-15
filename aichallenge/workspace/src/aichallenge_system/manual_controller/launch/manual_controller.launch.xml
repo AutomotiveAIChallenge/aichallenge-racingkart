@@ -3,10 +3,15 @@
   <arg name="manual_controller_param_path" default="$(find-pkg-share manual_controller)/config/manual_controller.param.yaml"/>
   <arg name="simulation" default="false"/>
   <arg name="use_sim_time" default="false"/>
+  <arg name="manual_controller_keyboard_param_path" default="$(find-pkg-share manual_controller)/config/keyboard_to_joy.param.yaml"/>
   <!-- Where the joystick messages come from:
        joy          : a gamepad connected to this computer (joy_node)
+       keyboard     : the keyboard of this computer, read from /dev/input/event* (needs the `input`
+                      group, no TTY or X11)
+       keyboard_x11 : the keyboard, read from the X server (use over a remote desktop)
        none         : nothing is started here; the messages arrive from elsewhere (on the vehicle,
                       from the computer of the participant)
+       The keyboard nodes read the keys whichever window has the focus.
 
        The default follows `simulation`:
        simulation true  : joy. The gamepad is connected to this computer.
@@ -16,7 +21,7 @@
                           here too would publish a second joystick on the same topic. -->
   <let name="manual_controller_default_input_source" value="none"/>
   <let name="manual_controller_default_input_source" value="joy" if="$(var simulation)"/>
-  <arg name="manual_controller_input_source" default="$(var manual_controller_default_input_source)" description="joystick input: joy | none"/>
+  <arg name="manual_controller_input_source" default="$(var manual_controller_default_input_source)" description="joystick input: joy | keyboard | keyboard_x11 | none"/>
   <arg name="manual_controller_output_control_cmd" default="/control/cmd_selector/manual/control_cmd"/>
   <arg name="manual_controller_output_gear_cmd" default="/control/cmd_selector/manual/gear_cmd"/>
   <arg name="manual_controller_output_control_mode_request" default="/control/cmd_selector/control_mode_request"/>
@@ -34,6 +39,20 @@
     <!-- The node is /control/joy; its messages go to the joystick topic of the manual controller. -->
     <node pkg="joy" exec="joy_node" name="joy" namespace="control" output="screen">
       <param name="deadzone" value="0.05"/>
+      <remap from="joy" to="manual_controller/joy"/>
+    </node>
+  </group>
+
+  <group if="$(eval &quot;'$(var manual_controller_input_source)' == 'keyboard'&quot;)">
+    <node pkg="manual_controller" exec="keyboard_to_joy_node" name="joy" namespace="control" output="screen">
+      <param from="$(var manual_controller_keyboard_param_path)"/>
+      <remap from="joy" to="manual_controller/joy"/>
+    </node>
+  </group>
+
+  <group if="$(eval &quot;'$(var manual_controller_input_source)' == 'keyboard_x11'&quot;)">
+    <node pkg="manual_controller" exec="keyboard_x11_to_joy_node" name="joy" namespace="control" output="screen">
+      <param from="$(var manual_controller_keyboard_param_path)"/>
       <remap from="joy" to="manual_controller/joy"/>
     </node>
   </group>
