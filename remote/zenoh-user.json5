@@ -55,9 +55,10 @@
       allow: {
         publishers: [
           "/initialpose",
-          "/racing_kart/so/joy"
+          "/control/manual_controller/joy"
         ],
         subscribers: [
+          "/control/cmd_selector/control_mode",
           "/control/command/control_cmd",
           "/localization/kinematic_state",
           "/planning/scenario_planning/trajectory",
@@ -103,7 +104,7 @@
       ////                   to create a bigger batch of messages. This usually has a positive impact on latency for the topic
       ////                   but a negative impact on the general throughput, as more overhead is used for those topics.
       pub_priorities: [
-        "/racing_kart/so/joy=1:express",
+        "/control/manual_controller/joy=1:express",
         "/initialpose=1:express",
       ],
 
