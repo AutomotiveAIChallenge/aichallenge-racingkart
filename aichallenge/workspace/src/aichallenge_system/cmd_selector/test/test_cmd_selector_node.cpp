@@ -347,6 +347,28 @@ TEST_F(CmdSelectorNodeTest, CombinesAutoSteeringAndManualAccelerationInSteerOnly
   EXPECT_EQ(harness.control_cmd_->longitudinal, manual_cmd.longitudinal);
 }
 
+// The autonomous controller sent a command and then stopped: the manual brake is still forwarded,
+// with the last steering of the autonomous input.
+TEST_F(CmdSelectorNodeTest, ForwardsTheManualBrakeInSteerOnlyAfterTheAutoInputStops)
+{
+  NodeHarness harness("autonomous");
+  const auto auto_cmd = make_control_cmd(0.1F, 0.5F);
+  const auto manual_cmd = make_control_cmd(0.3F, -1.0F);
+  ASSERT_TRUE(harness.spin_until(
+    [&harness]() { return harness.control_cmd_.has_value(); },
+    [&harness, &auto_cmd]() { harness.auto_control_cmd_pubs_[0]->publish(auto_cmd); }));
+  ASSERT_TRUE(harness.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY));
+  harness.spin_for(std::chrono::milliseconds(200));
+
+  harness.control_cmd_.reset();
+  ASSERT_TRUE(harness.spin_until(
+    [&harness]() { return harness.control_cmd_.has_value(); },
+    [&harness, &manual_cmd]() { harness.manual_control_cmd_pub_->publish(manual_cmd); }));
+
+  EXPECT_EQ(harness.control_cmd_->lateral, auto_cmd.lateral);
+  EXPECT_EQ(harness.control_cmd_->longitudinal, manual_cmd.longitudinal);
+}
+
 TEST_F(CmdSelectorNodeTest, ForwardsTheRequestedAutoInput)
 {
   NodeHarness harness("autonomous");

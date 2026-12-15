@@ -216,14 +216,15 @@ TEST(CmdSelectorControlCmd, ManualIgnoresEveryAutoInput)
   EXPECT_FALSE(selector.on_auto_control_cmd(2, make_control_cmd(30)).has_value());
 }
 
-// Steering from the autonomous input, acceleration from the manual input. The command is published
-// when the autonomous command arrives, so the output keeps the period of the controller.
+// Steering from the autonomous input, acceleration from the manual input. A command is published
+// when either of them arrives, combined with the latest command of the other.
 TEST(CmdSelectorControlCmd, SteerOnlyCombinesAutoLateralWithManualLongitudinal)
 {
   CmdSelector selector(ControlModeReport::AUTONOMOUS_STEER_ONLY);
   const auto manual_cmd = make_control_cmd(10);
   const auto auto_cmd = make_control_cmd(20);
 
+  // No autonomous command yet: there is no steering to combine.
   EXPECT_FALSE(selector.on_manual_control_cmd(manual_cmd).has_value());
   const auto output = selector.on_auto_control_cmd(0, auto_cmd);
 
@@ -231,6 +232,70 @@ TEST(CmdSelectorControlCmd, SteerOnlyCombinesAutoLateralWithManualLongitudinal)
   EXPECT_EQ(output->stamp, auto_cmd.stamp);
   EXPECT_EQ(output->lateral, auto_cmd.lateral);
   EXPECT_EQ(output->longitudinal, manual_cmd.longitudinal);
+}
+
+// The manual command is forwarded too, so the manual brake reaches the vehicle when the autonomous
+// controller stops publishing. The steering stays the last one of the autonomous input.
+TEST(CmdSelectorControlCmd, SteerOnlyForwardsTheManualCommandWithTheLatestAutoLateral)
+{
+  CmdSelector selector(ControlModeReport::AUTONOMOUS_STEER_ONLY);
+  const auto latest_auto_cmd = make_control_cmd(21);
+  selector.on_auto_control_cmd(0, make_control_cmd(20));
+  selector.on_auto_control_cmd(0, latest_auto_cmd);
+  const auto manual_cmd = make_control_cmd(10);
+
+  const auto output = selector.on_manual_control_cmd(manual_cmd);
+
+  ASSERT_TRUE(output.has_value());
+  EXPECT_EQ(output->stamp, manual_cmd.stamp);
+  EXPECT_EQ(output->lateral, latest_auto_cmd.lateral);
+  EXPECT_EQ(output->longitudinal, manual_cmd.longitudinal);
+}
+
+// The autonomous lateral command is remembered in every mode, so it is available as soon as the
+// mode changes to AUTONOMOUS_STEER_ONLY.
+TEST(CmdSelectorControlCmd, SteerOnlyUsesAutoLateralReceivedInAnotherMode)
+{
+  CmdSelector selector(ControlModeReport::MANUAL);
+  const auto auto_cmd = make_control_cmd(20);
+  selector.on_auto_control_cmd(0, auto_cmd);
+  ASSERT_EQ(selector.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY), RequestResult::Changed);
+
+  const auto output = selector.on_manual_control_cmd(make_control_cmd(10));
+
+  ASSERT_TRUE(output.has_value());
+  EXPECT_EQ(output->lateral, auto_cmd.lateral);
+}
+
+// The steering is that of the selected autonomous input, not of the one that sent last. An input
+// that has not sent anything has no steering to combine.
+TEST(CmdSelectorControlCmd, SteerOnlyManualCommandUsesTheLateralOfTheSelectedAutoInput)
+{
+  CmdSelector selector(ControlModeReport::AUTONOMOUS_STEER_ONLY);
+  const auto auto0_cmd = make_control_cmd(20);
+  const auto auto1_cmd = make_control_cmd(30);
+  selector.on_auto_control_cmd(0, auto0_cmd);
+  selector.on_auto_control_cmd(1, auto1_cmd);
+
+  auto output = selector.on_manual_control_cmd(make_control_cmd(10));
+  ASSERT_TRUE(output.has_value());
+  EXPECT_EQ(output->lateral, auto0_cmd.lateral);
+
+  ASSERT_EQ(selector.request_auto_input(1), RequestResult::Changed);
+  output = selector.on_manual_control_cmd(make_control_cmd(11));
+  ASSERT_TRUE(output.has_value());
+  EXPECT_EQ(output->lateral, auto1_cmd.lateral);
+
+  ASSERT_EQ(selector.request_auto_input(2), RequestResult::Changed);
+  EXPECT_FALSE(selector.on_manual_control_cmd(make_control_cmd(12)).has_value());
+}
+
+TEST(CmdSelectorControlCmd, AutonomousDoesNotForwardTheManualCommand)
+{
+  CmdSelector selector(ControlModeReport::AUTONOMOUS);
+  selector.on_auto_control_cmd(0, make_control_cmd(20));
+
+  EXPECT_FALSE(selector.on_manual_control_cmd(make_control_cmd(10)).has_value());
 }
 
 TEST(CmdSelectorControlCmd, SteerOnlyUsesTheLatestManualLongitudinal)

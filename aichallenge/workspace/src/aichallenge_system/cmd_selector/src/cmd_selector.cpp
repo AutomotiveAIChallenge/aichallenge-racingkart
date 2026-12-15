@@ -44,8 +44,11 @@ RequestResult CmdSelector::request_auto_input(const std::size_t index)
 }
 
 std::optional<AckermannControlCommand> CmdSelector::on_auto_control_cmd(
-  const std::size_t index, const AckermannControlCommand & cmd) const
+  const std::size_t index, const AckermannControlCommand & cmd)
 {
+  if (index < auto_input_count) {
+    auto_laterals_[index] = cmd.lateral;
+  }
   if (index != auto_input_) {
     return std::nullopt;
   }
@@ -66,6 +69,11 @@ std::optional<AckermannControlCommand> CmdSelector::on_manual_control_cmd(
   manual_longitudinal_ = cmd.longitudinal;
   if (mode_ == ControlModeReport::MANUAL) {
     return cmd;
+  }
+  if (mode_ == ControlModeReport::AUTONOMOUS_STEER_ONLY && auto_laterals_[auto_input_]) {
+    AckermannControlCommand output = cmd;
+    output.lateral = *auto_laterals_[auto_input_];
+    return output;
   }
   return std::nullopt;
 }
