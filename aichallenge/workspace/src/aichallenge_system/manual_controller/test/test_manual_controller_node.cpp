@@ -376,5 +376,46 @@ TEST_F(ManualControllerNodeTest, StopsAndReleases)
   EXPECT_TRUE(harness.spin_until_acceleration(full_accel_acceleration, release));
 }
 
+// ---------------------------------------------------------------------------------------------
+// Loss of the joystick messages
+// ---------------------------------------------------------------------------------------------
+
+// When the joystick messages stop, the accelerator is released after joy_coast_timeout_sec with
+// the steering kept, and the stop command follows after joy_stop_timeout_sec (both shortened
+// here). A new message brings the command back at once.
+TEST_F(ManualControllerNodeTest, CoastsThenStopsWhenTheJoyIsLost)
+{
+  NodeHarness harness({{"joy_coast_timeout_sec", 0.3}, {"joy_stop_timeout_sec", 1.0}});
+  Joy joy = make_neutral_joy();
+  joy.axes[f310::left_stick_horizontal] = 0.5F;
+  joy.axes[f310::right_trigger] = -1.0F;
+  ASSERT_TRUE(harness.spin_until_acceleration(full_accel_acceleration, joy));
+
+  // No more joystick messages from here.
+  ASSERT_TRUE(harness.spin_until([&harness]() {
+      return std::abs(harness.control_cmd_->longitudinal.acceleration - coast_acceleration) <
+             tolerance;
+    }));
+  EXPECT_NEAR(harness.control_cmd_->lateral.steering_tire_angle, 0.5 * steer_angle_range, tolerance);
+
+  ASSERT_TRUE(harness.spin_until([&harness]() {
+      return std::abs(
+        harness.control_cmd_->longitudinal.acceleration - full_brake_acceleration) < tolerance;
+    }));
+  EXPECT_NEAR(harness.control_cmd_->lateral.steering_tire_angle, 0.0, tolerance);
+
+  EXPECT_TRUE(harness.spin_until_acceleration(full_accel_acceleration, joy));
+}
+
+TEST_F(ManualControllerNodeTest, ThrowsOnInvalidJoyTimeouts)
+{
+  EXPECT_THROW(
+    ManualControllerNode{NodeHarness::make_options({{"joy_coast_timeout_sec", 0.0}})},
+    std::invalid_argument);
+  EXPECT_THROW(
+    ManualControllerNode{NodeHarness::make_options({{"joy_stop_timeout_sec", 1.0}})},
+    std::invalid_argument);
+}
+
 }  // namespace
 }  // namespace manual_controller

@@ -32,7 +32,7 @@ ManualControllerNode::ManualControllerNode(const rclcpp::NodeOptions & options)
   }
 
   joy_sub_ = create_subscription<sensor_msgs::msg::Joy>(
-    "~/joy", rclcpp::QoS(1), [this](const sensor_msgs::msg::Joy & msg) { controller_.set_joy(msg); });
+    "~/joy", rclcpp::QoS(1), [this](const sensor_msgs::msg::Joy & msg) { controller_.set_joy(msg, now().seconds()); });
 
   control_cmd_pub_ = create_publisher<AckermannControlCommand>("~/output/control_cmd", rclcpp::QoS(1));
   gear_cmd_pub_ = create_publisher<GearCommand>("~/output/gear_cmd", rclcpp::QoS(1));
@@ -67,6 +67,8 @@ ManualControllerConfig ManualControllerNode::declare_controller_config()
   config.mapping.stop_release_buttons = indices("stop_release_buttons");
   config.max_steer_ratio = declare_parameter<double>("max_steer_ratio");
   config.stop_release_hold_sec = declare_parameter<double>("stop_release_hold_sec");
+  config.joy_coast_timeout_sec = declare_parameter<double>("joy_coast_timeout_sec");
+  config.joy_stop_timeout_sec = declare_parameter<double>("joy_stop_timeout_sec");
   return config;
 }
 
@@ -90,6 +92,17 @@ void ManualControllerNode::on_timer()
     RCLCPP_INFO_THROTTLE(
       get_logger(), *get_clock(), waiting_log_throttle_ms,
       "Waiting for a joystick message that covers the configured axes and buttons.");
+  }
+  if (output.coasting != was_coasting_) {
+    if (output.coasting) {
+      RCLCPP_WARN(
+        get_logger(), "No joystick message: coasting (accelerator released, steering kept).");
+    } else if (output.joy_valid) {
+      RCLCPP_INFO(get_logger(), "Joystick messages are back.");
+    } else {
+      RCLCPP_WARN(get_logger(), "No joystick message: stop command.");
+    }
+    was_coasting_ = output.coasting;
   }
   if (output.stopped != was_stopped_) {
     RCLCPP_INFO(get_logger(), output.stopped ? "Manual stop: on" : "Manual stop: released");

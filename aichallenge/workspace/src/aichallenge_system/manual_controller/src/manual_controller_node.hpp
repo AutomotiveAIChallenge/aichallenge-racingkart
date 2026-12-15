@@ -15,7 +15,8 @@
 //                                                             request (mode button held, or stopped)
 //
 // The command is published on a timer, like the control loop of the vehicle driver, from the
-// latest joystick message. There is no joystick timeout.
+// latest joystick message. When the messages stop arriving, the controller coasts and then stops
+// (see manual_controller.hpp).
 
 #include "manual_controller.hpp"
 #include "pedal_converter.hpp"
@@ -48,6 +49,7 @@ private:
   PedalConverter pedal_converter_;
   double steer_angle_range_;  // tire angle [rad] at the steering ratio 1.0
   bool was_stopped_{false};
+  bool was_coasting_{false};
 
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub_;
   rclcpp::Publisher<AckermannControlCommand>::SharedPtr control_cmd_pub_;

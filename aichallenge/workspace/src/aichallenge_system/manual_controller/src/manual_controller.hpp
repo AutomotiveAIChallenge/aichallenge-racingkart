@@ -13,6 +13,13 @@
 //   - stop buttons   : enter the stop state (full brake), which is kept until released
 //   - release buttons: leave the stop state after both are held for stop_release_hold_sec
 //
+// When the joystick messages stop arriving (the link to the computer of the participant is lost):
+//   - up to joy_coast_timeout_sec  : the last message keeps being used
+//   - then, up to joy_stop_timeout_sec : coasting. The accelerator is released, the steering and the
+//                                    brake keep their last value, and nothing is requested
+//   - after joy_stop_timeout_sec   : the stop command, as when no message has been received
+// A new message ends both immediately.
+//
 // The stop state belongs to this controller only. It is not the emergency stop of the vehicle
 // driver, which stays with the operator.
 
@@ -45,13 +52,23 @@ struct ManualControllerConfig
   JoyMapping mapping;
   double max_steer_ratio;        // limit of |steer_ratio|
   double stop_release_hold_sec;  // how long the release buttons must be held
+  // Time without a joystick message after which the accelerator is released [s]. Must be positive.
+  double joy_coast_timeout_sec;
+  // Time without a joystick message after which the stop command is output [s]. Must not be
+  // shorter than joy_coast_timeout_sec.
+  double joy_stop_timeout_sec;
 };
 
 struct ManualOutput
 {
   // False until a joystick message whose axes and buttons cover every index of the mapping has
-  // been received. The command is then the stop command below and there is no request.
+  // been received, and again when none has arrived for joy_stop_timeout_sec. The command is then
+  // the stop command below and there is no request.
   bool joy_valid{false};
+  // True while coasting because no joystick message has arrived for joy_coast_timeout_sec: the
+  // accelerator is released, the steering and the brake keep their last value, and there is no
+  // request from the buttons or the D-pad.
+  bool coasting{false};
   // True in the stop state. The command is then the stop command below.
   bool stopped{false};
 
@@ -69,14 +86,15 @@ struct ManualOutput
 class ManualController
 {
 public:
+  // Throws std::invalid_argument when the timeouts are not valid.
   explicit ManualController(const ManualControllerConfig & config);
 
-  // Stores the latest joystick message. There is no timeout: the last message is used until the
-  // next one arrives.
-  void set_joy(const sensor_msgs::msg::Joy & joy);
+  // Stores the latest joystick message and the time it was received [s].
+  void set_joy(const sensor_msgs::msg::Joy & joy, double receive_time_sec);
 
-  // Computes the output of one cycle. now_sec is the current time [s], used only to measure how
-  // long the release buttons are held.
+  // Computes the output of one cycle. now_sec is the current time [s], on the same clock as the
+  // receive time. It is used to measure how long the release buttons are held and how long ago the
+  // last joystick message arrived.
   ManualOutput update(double now_sec);
 
   bool is_stopped() const { return stopped_; }
@@ -89,6 +107,7 @@ private:
 
   ManualControllerConfig config_;
   std::optional<sensor_msgs::msg::Joy> joy_;
+  double joy_receive_time_sec_{0.0};
   bool stopped_{false};
   std::optional<double> release_hold_start_sec_;
 };

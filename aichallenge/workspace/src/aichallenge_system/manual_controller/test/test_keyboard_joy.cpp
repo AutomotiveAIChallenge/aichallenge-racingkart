@@ -33,13 +33,15 @@ ManualControllerConfig make_config()
   config.mapping.stop_release_buttons = {9, 10};
   config.max_steer_ratio = 0.9;
   config.stop_release_hold_sec = 3.0;
+  config.joy_coast_timeout_sec = 2.0;
+  config.joy_stop_timeout_sec = 600.0;
   return config;
 }
 
 ManualOutput output_for(const KeyState & keys)
 {
   ManualController controller(make_config());
-  controller.set_joy(make_joy(keys));
+  controller.set_joy(make_joy(keys), 0.0);
   return controller.update(0.0);
 }
 

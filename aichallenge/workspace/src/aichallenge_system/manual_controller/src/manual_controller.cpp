@@ -4,6 +4,7 @@
 #include <autoware_auto_vehicle_msgs/msg/gear_command.hpp>
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace manual_controller
 {
@@ -27,9 +28,21 @@ double trigger_to_ratio(const float axis)
 }
 }  // namespace
 
-ManualController::ManualController(const ManualControllerConfig & config) : config_(config) {}
+ManualController::ManualController(const ManualControllerConfig & config) : config_(config)
+{
+  if (config_.joy_coast_timeout_sec <= 0.0) {
+    throw std::invalid_argument("joy_coast_timeout_sec must be positive");
+  }
+  if (config_.joy_stop_timeout_sec < config_.joy_coast_timeout_sec) {
+    throw std::invalid_argument("joy_stop_timeout_sec must not be shorter than joy_coast_timeout_sec");
+  }
+}
 
-void ManualController::set_joy(const sensor_msgs::msg::Joy & joy) { joy_ = joy; }
+void ManualController::set_joy(const sensor_msgs::msg::Joy & joy, const double receive_time_sec)
+{
+  joy_ = joy;
+  joy_receive_time_sec_ = receive_time_sec;
+}
 
 bool ManualController::is_joy_valid() const
 {
@@ -90,28 +103,61 @@ ManualOutput ManualController::update(const double now_sec)
 {
   ManualOutput output;  // the stop command, without any request
   output.stopped = stopped_;
-  if (!is_joy_valid()) {
+  if (stopped_) {
+    // The stop state does not depend on the joystick: MANUAL keeps being requested.
+    output.mode_request = ControlModeReport::MANUAL;
+  }
+
+  // Time since the last joystick message. A clock that jumped back is not a loss.
+  const double elapsed_sec = std::max(0.0, now_sec - joy_receive_time_sec_);
+  if (!is_joy_valid() || elapsed_sec > config_.joy_stop_timeout_sec) {
     release_hold_start_sec_.reset();
     return output;
   }
   output.joy_valid = true;
 
-  update_stop_state(now_sec);
+  const auto & mapping = config_.mapping;
+  const bool is_lost = elapsed_sec > config_.joy_coast_timeout_sec;
+  if (is_lost) {
+    // The last message arrived while the link was up, so its stop buttons are honoured, but the
+    // release is counted only while messages are arriving.
+    release_hold_start_sec_.reset();
+    if (is_any_pressed(mapping.stop_buttons)) {
+      stopped_ = true;
+    }
+  } else {
+    update_stop_state(now_sec);
+  }
   output.stopped = stopped_;
 
-  const auto & mapping = config_.mapping;
-  if (joy_->axes[mapping.gear_neutral_axis] > dpad_threshold) {
-    output.gear_request = GearCommand::NEUTRAL;
-  } else if (joy_->axes[mapping.gear_drive_reverse_axis] > dpad_threshold) {
-    output.gear_request = GearCommand::DRIVE;
-  } else if (joy_->axes[mapping.gear_drive_reverse_axis] < -dpad_threshold) {
-    output.gear_request = GearCommand::REVERSE;
+  if (!is_lost) {
+    if (joy_->axes[mapping.gear_neutral_axis] > dpad_threshold) {
+      output.gear_request = GearCommand::NEUTRAL;
+    } else if (joy_->axes[mapping.gear_drive_reverse_axis] > dpad_threshold) {
+      output.gear_request = GearCommand::DRIVE;
+    } else if (joy_->axes[mapping.gear_drive_reverse_axis] < -dpad_threshold) {
+      output.gear_request = GearCommand::REVERSE;
+    }
   }
 
   if (stopped_) {
     output.mode_request = ControlModeReport::MANUAL;
     return output;
   }
+  output.mode_request.reset();
+
+  output.steer_ratio = std::clamp(
+    static_cast<double>(joy_->axes[mapping.steer_axis]), -config_.max_steer_ratio,
+    config_.max_steer_ratio);
+  output.brake_ratio = trigger_to_ratio(joy_->axes[mapping.brake_axis]);
+  if (is_lost) {
+    // Coasting: the accelerator is released, the steering and the brake keep their last value, and
+    // the buttons of the last message request nothing.
+    output.coasting = true;
+    output.accel_ratio = 0.0;
+    return output;
+  }
+  output.accel_ratio = trigger_to_ratio(joy_->axes[mapping.accel_axis]);
 
   if (joy_->buttons[mapping.manual_button] != 0) {
     output.mode_request = ControlModeReport::MANUAL;
@@ -120,12 +166,6 @@ ManualOutput ManualController::update(const double now_sec)
   } else if (joy_->buttons[mapping.autonomous_button] != 0) {
     output.mode_request = ControlModeReport::AUTONOMOUS;
   }
-
-  output.steer_ratio = std::clamp(
-    static_cast<double>(joy_->axes[mapping.steer_axis]), -config_.max_steer_ratio,
-    config_.max_steer_ratio);
-  output.accel_ratio = trigger_to_ratio(joy_->axes[mapping.accel_axis]);
-  output.brake_ratio = trigger_to_ratio(joy_->axes[mapping.brake_axis]);
   return output;
 }
 

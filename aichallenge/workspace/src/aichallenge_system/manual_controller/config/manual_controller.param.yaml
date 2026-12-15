@@ -11,6 +11,14 @@
     # How long the stop release buttons must be held [s].
     stop_release_hold_sec: 3.0
 
+    # When the joystick messages stop arriving (the link to the computer of the participant is
+    # lost): after joy_coast_timeout_sec the accelerator is released and the steering and the brake
+    # keep their last value; after joy_stop_timeout_sec the stop command (full brake) is output.
+    # A new message ends both immediately. joy_stop_timeout_sec is provisional: it is the joystick
+    # timeout of the vehicle driver (joy_delay_threshold).
+    joy_coast_timeout_sec: 2.0
+    joy_stop_timeout_sec: 600.0
+
     # Indices of sensor_msgs/Joy. The defaults are the Logitech Gamepad F310 layout used by the
     # vehicle driver. Change them to use another gamepad.
     joy:
