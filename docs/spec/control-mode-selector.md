@@ -79,7 +79,7 @@ AWSIM と実車の変換ノードが受けるトピック（`/control/command/co
 - 車速を一度も受けていないあいだも捨てる。止まっていると確かめられないためである。
 - `DRIVE`、`REVERSE`、`NEUTRAL` のどれも、また今と同じギアの指令も、区別せずに捨てる。
 - 捨てた指令は、止まったあとにも適用しない。ギアを変えるには、止まってからもう一度操作する。
-- 捨てたときは、5 秒おきに警告ログを出す。
+- 捨てたときは、1 秒おきに警告ログを出す。
 - 自動側と手動側のどちらのギア指令にも働く。シミュレーションでも同じである。
 
 これは `control_mode_selector` を通る指令に対する予防であり、車両側の保護の代わりではない。運営の joy のギア操作（driver が直接読む）と、出力トピックに直接出されたギア指令には働かない。
@@ -107,7 +107,7 @@ RViz では、速度やギアの重ね表示（`autoware_overlay_rviz_plugin/Sig
 
 ### 混在の検知
 
-出力トピック（`/control/command/control_cmd`、`/control/command/gear_cmd`）に `control_mode_selector` 以外の publisher が居ると、5 秒おきに警告ログを出す。コントローラが `auto` ではなく出力トピックに直接出していると、セレクタを通らないので、手動走行に切り替えても自動の指令が混ざる。
+出力トピック（`/control/command/control_cmd`、`/control/command/gear_cmd`）に `control_mode_selector` 以外の publisher が居ると、1 秒おきに警告ログを出す。コントローラが `auto` ではなく出力トピックに直接出していると、セレクタを通らないので、手動走行に切り替えても自動の指令が混ざる。
 
 ### パラメータ（`control_mode_selector/config/control_mode_selector.param.yaml`）
 

@@ -24,7 +24,7 @@ namespace control_mode_selector
 namespace
 {
 // Interval of the repeated warnings [ms].
-constexpr int warn_throttle_ms = 5000;
+constexpr int warn_throttle_ms = 1000;
 }  // namespace
 
 std::uint8_t parse_initial_mode(const std::string & name)
@@ -192,13 +192,13 @@ void ControlModeSelectorNode::on_timer()
   if (const std::size_t count = count_foreign_control_cmd_publishers(); count > 0) {
     RCLCPP_WARN_THROTTLE(
       get_logger(), *get_clock(), warn_throttle_ms,
-      "%zu other publisher(s) on %s: publish to an input of the selector instead", count,
+      "COMMAND CONFLICT: %zu other publisher(s) on %s besides the selector", count,
       control_cmd_pub_->get_topic_name());
   }
   if (const std::size_t count = count_foreign_gear_cmd_publishers(); count > 0) {
     RCLCPP_WARN_THROTTLE(
       get_logger(), *get_clock(), warn_throttle_ms,
-      "%zu other publisher(s) on %s: publish to an input of the selector instead", count,
+      "COMMAND CONFLICT: %zu other publisher(s) on %s besides the selector", count,
       gear_cmd_pub_->get_topic_name());
   }
 }
