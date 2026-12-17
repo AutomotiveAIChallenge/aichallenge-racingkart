@@ -30,8 +30,8 @@
 1. tar.gz 内の最上位ディレクトリ名は **必ず `aichallenge_submit/`** にする。異なる名前にすると eval ビルド時に展開後の `aichallenge_submit/` が空になり、参加者パッケージが一切ビルドされない。
 2. tar.gz は**リポジトリ直下（Docker ビルドコンテキスト内）**に置く。リポジトリルート外のパスを指定すると `docker build` の `COPY` が解決できず eval イメージのビルドが失敗する。
 3. エントリ launch ファイルは **`aichallenge_submit_launch` パッケージ内の `aichallenge_submit.launch.xml`** として提供する。このファイルを欠くと評価の launch ツリーが起動できない。
-4. `control_method` に渡せる値は **`mpc`・`pure_pursuit`・`tiny_lidar_net`・`pilot_net`・`joycon` の 5 つのみ**（既定: `mpc`）。それ以外の値を渡すとどの制御ノードも起動せず車両が動かない。既定値を変更すると `control_method` を明示しない既存の起動経路の挙動が変わる。
-5. 提出パッケージは最小インターフェース（AWSIM センサトピックの subscribe、`/localization/kinematic_state` と `/planning/scenario_planning/trajectory` の produce、`/control/command/control_cmd` の publish、`/set_initial_pose` サービスの advertise）をすべて満たす。いずれかのトピック名・型を変更すると localization / planning / control の連結が切れ、車両の起動・走行・評価ができなくなる。
+4. `control_method` に渡せる値は **`mpc`・`pure_pursuit`・`tiny_lidar_net`・`pilot_net` の 4 つのみ**（既定: `mpc`）。それ以外の値を渡すとどの制御ノードも起動せず車両が動かない。既定値を変更すると `control_method` を明示しない既存の起動経路の挙動が変わる。
+5. 提出パッケージは最小インターフェース（AWSIM センサトピックの subscribe、`/localization/kinematic_state` と `/planning/scenario_planning/trajectory` の produce、`/control/control_mode_selector/auto/control_cmd` の publish、`/set_initial_pose` サービスの advertise）をすべて満たす。いずれかのトピック名・型を変更すると localization / planning / control の連結が切れ、車両の起動・走行・評価ができなくなる。
 
 ---
 
@@ -93,7 +93,7 @@ CLI の `make submission-extract` も展開時に map と保存済み IMU バイ
 
 ```xml
 <arg name="control_method" default="mpc"
-     description="Select control: mpc, pure_pursuit, tiny_lidar_net, pilot_net, joycon"/>
+     description="Select control: mpc, pure_pursuit, tiny_lidar_net, pilot_net, rl_train"/>
 ```
 
 各値が起動するノードと消費するセンサ:
@@ -104,11 +104,10 @@ CLI の `make submission-extract` も展開時に map と保存済み IMU バイ
 | `pure_pursuit` | `simple_pure_pursuit`（C++） | `/localization/kinematic_state`、`/planning/scenario_planning/trajectory` |
 | `tiny_lidar_net` | `tiny_lidar_net_controller`（Python） | `/scan`（`sensor_msgs/LaserScan`） |
 | `pilot_net` | `pilot_net_controller`（Python） | `/image_raw`（`sensor_msgs/Image`） |
-| `joycon` | `teleop_manager`（`teleop_manager` パッケージ） | （手動制御） |
 
-各値は `control/<name>.launch.xml` を `<include>` する `<group if=...>` で実装されており、いずれも `/control/command/control_cmd`（`autoware_auto_control_msgs/AckermannControlCommand`）を publish します。
+各値は `control/<name>.launch.xml` を `<include>` する `<group if=...>` で実装されており、いずれも `/control/control_mode_selector/auto/control_cmd`（`autoware_auto_control_msgs/AckermannControlCommand`）を publish します。各ノードの既定の出力名は `/control/command/control_cmd` で、`control/<name>.launch.xml` の remap でこのトピックに付け替えています。手動走行は `control_method` では選びません。常時起動の手動コントローラと運転モードセレクタが担います（[../spec/control-mode-selector.md](../spec/control-mode-selector.md)）。
 
-上記 5 値以外を渡すと、どの `<group if=...>` にも一致せず制御ノードが起動せず車両が動きません。既定値 `mpc` を変更すると、`control_method` を明示しない既存の起動経路の挙動が変わります。
+上記 4 値以外を渡すと、どの `<group if=...>` にも一致せず制御ノードが起動せず車両が動きません。既定値 `mpc` を変更すると、`control_method` を明示しない既存の起動経路の挙動が変わります。
 
 ---
 
@@ -142,15 +141,21 @@ AWSIM が publish し参加者ノードが subscribe するトピックです（
 |---|---|---|
 | `/image_raw` | `sensor_msgs/Image` | `pilot_net_controller_node.py` の `create_subscription` |
 
-### (B) Autoware → AWSIM（参加者が publish すべき出力）
+### (B) Autoware → 運転モードセレクタ → AWSIM（参加者が publish すべき出力）
 
 評価のために参加者パッケージが最終的に publish しなければならないトピックです。
 
 | トピック | 型 | 確認元 |
 |---|---|---|
-| `/control/command/control_cmd` | `autoware_auto_control_msgs/AckermannControlCommand` | `pure_pursuit.launch.xml`（remap）、`mpc_controller_node`（C++、既定）/ `mpc_controller.py`（`use_cpp_mpc:=false`）、`tiny_lidar_net_controller_node.py`、`pilot_net_controller_node.py` |
+| `/control/control_mode_selector/auto/control_cmd` | `autoware_auto_control_msgs/AckermannControlCommand` | `control/*.launch.xml` の remap。出力元は `pure_pursuit.launch.xml`（remap）、`mpc_controller_node`（C++、既定）/ `mpc_controller.py`（`use_cpp_mpc:=false`）、`tiny_lidar_net_controller_node.py`、`pilot_net_controller_node.py` |
 
-AWSIM はこのトピックを受けてカートを動かします。全制御方式（mpc / pure_pursuit / tiny_lidar_net / pilot_net）がこのトピックに収束します。
+全制御方式（mpc / pure_pursuit / tiny_lidar_net / pilot_net）がこのトピックに収束します。運営側の運転モードセレクタ（`control_mode_selector`、`aichallenge_system`）がこれを受け、運転モードが自動のときに `/control/command/control_cmd` へ転送します。AWSIM と実車の変換ノードが受けるのは `/control/command/control_cmd` です。
+
+**参加者のノードは `/control/command/control_cmd` に直接 publish してはいけません。** 直接 publish すると、手動走行に切り替えたときに自動と手動の指令が混ざります。運転モードセレクタは、このトピックに自分以外の publisher が居ると警告ログを出します。
+
+ギアを自動で切り替える場合は、`/control/control_mode_selector/auto/gear_cmd`（`autoware_auto_vehicle_msgs/GearCommand`）に publish します。運転モードが自動のときだけ `/control/command/gear_cmd` へ転送されます。車両が動いているあいだ（車速の絶対値が 0.5 m/s 以上）と、車速がまだ届いていないあいだのギア指令は、転送されずに捨てられます。ギアを切り替えるときは、止まってから publish してください。
+
+運転モードセレクタの自動側の入力は 1 つです。スタック回避用など、通常とは別のコントローラを併用する場合は、提出物の中で 1 つにまとめてから `/control/control_mode_selector/auto/control_cmd` に publish してください。
 
 実車経路（`simulation=false`）のみ使用する追加出力:
 
@@ -173,7 +178,7 @@ AWSIM はこのトピックを受けてカートを動かします。全制御�
 1. AWSIM センサ入力を subscribe: `/sensing/imu/imu_raw`（Imu）、`/sensing/gnss/nav_sat_fix`（NavSatFix）、`/vehicle/status/velocity_status`（VelocityReport）
 2. `/localization/kinematic_state`（`nav_msgs/Odometry`）を produce する（`ekf_localizer` が publish）
 3. `/planning/scenario_planning/trajectory`（`autoware_auto_planning_msgs/Trajectory`）を produce する
-4. `/control/command/control_cmd`（`autoware_auto_control_msgs/AckermannControlCommand`）を publish する
+4. `/control/control_mode_selector/auto/control_cmd`（`autoware_auto_control_msgs/AckermannControlCommand`）を publish する
 5. `/set_initial_pose`（`std_srvs/srv/Trigger`）を advertise する（`imu_gnss_poser` が実装）
 
 いずれかのトピック名・型を変更すると、対応する localization / planning / control の連結が切れ、車両の起動・走行・評価ができなくなります。

@@ -15,6 +15,9 @@
     # capture停止(別スレッド)のjoin上限秒。0以下で無限待ち。
     capture_stop_timeout_sec: 60.0
     rosbag_topics:
+      - /control/control_mode_selector/auto/control_cmd
+      - /control/control_mode_selector/control_mode
+      - /control/control_mode_selector/manual/control_cmd
       - /control/command/control_cmd
       - /clock
       - /localization/acceleration

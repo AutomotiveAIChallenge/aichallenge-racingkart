@@ -22,6 +22,9 @@ source "/aichallenge/workspace/install/setup.bash"
 
 # Topics with data (excluding 0-message topics from original bag)
 TOPICS=(
+    "/control/control_mode_selector/auto/control_cmd"
+    "/control/control_mode_selector/control_mode"
+    "/control/control_mode_selector/manual/control_cmd"
     "/control/command/control_cmd"
     "/clock"
     "/localization/acceleration"

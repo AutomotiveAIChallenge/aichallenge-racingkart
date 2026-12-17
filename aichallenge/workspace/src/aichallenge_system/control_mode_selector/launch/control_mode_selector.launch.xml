@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <arg name="control_mode_selector_param_path" default="$(find-pkg-share control_mode_selector)/config/control_mode_selector.param.yaml"/>
+  <arg name="use_sim_time" default="false"/>
+  <arg name="control_mode_selector_initial_mode" default="autonomous" description="control mode at startup: manual | autonomous_steer_only | autonomous"/>
+  <arg name="control_mode_selector_output_control_cmd" default="/control/command/control_cmd"/>
+  <arg name="control_mode_selector_output_gear_cmd" default="/control/command/gear_cmd"/>
+  <arg name="control_mode_selector_input_velocity_status" default="/vehicle/status/velocity_status"/>
+
+  <!-- The node names its inputs ~/input/... and its outputs ~/output/.... They are remapped here
+       to the names the other nodes use: /control/control_mode_selector/... for the inputs and the
+       control mode, /control/command/... for the commands sent to the vehicle. -->
+  <node pkg="control_mode_selector" exec="control_mode_selector_node" name="control_mode_selector" namespace="control" output="screen">
+    <param from="$(var control_mode_selector_param_path)"/>
+    <param name="initial_mode" value="$(var control_mode_selector_initial_mode)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <remap from="~/input/auto/control_cmd" to="/control/control_mode_selector/auto/control_cmd"/>
+    <remap from="~/input/auto/gear_cmd" to="/control/control_mode_selector/auto/gear_cmd"/>
+    <remap from="~/input/manual/control_cmd" to="/control/control_mode_selector/manual/control_cmd"/>
+    <remap from="~/input/manual/gear_cmd" to="/control/control_mode_selector/manual/gear_cmd"/>
+    <remap from="~/input/control_mode_request" to="/control/control_mode_selector/control_mode_request"/>
+    <remap from="~/input/velocity_status" to="$(var control_mode_selector_input_velocity_status)"/>
+    <remap from="~/output/control_cmd" to="$(var control_mode_selector_output_control_cmd)"/>
+    <remap from="~/output/gear_cmd" to="$(var control_mode_selector_output_gear_cmd)"/>
+    <remap from="~/output/control_mode" to="/control/control_mode_selector/control_mode"/>
+  </node>
+</launch>

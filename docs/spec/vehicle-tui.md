@@ -49,7 +49,7 @@
 遠隔操作側（joy の中継・車両選択・緊急停止・遠隔 RViz）は
 [aichallenge-racingkart-remote](https://github.com/AutomotiveAIChallenge/aichallenge-racingkart-remote)
 が担当し、`racing_kart_manager` として実装・仕様化されている。本 spec はそこに触れない。
-参加者 joy と遠隔SD joy の優先度解決は `racing_kart_interface` 側（muxer）の責務である。
+遠隔SD joy（`/racing_kart/sd/joy`）は driver に直接入り、緊急停止と driver のモード切替を担う。参加者 joy は driver には入らず、Autoware 側の手動コントローラ（`/control/manual_controller/joy`）に入る（[control-mode-selector.md](control-mode-selector.md)）。
 
 | 領域 | 担当 |
 |------|------|
@@ -125,12 +125,14 @@ Autoware の入れ替えは参加者の 4 → 1 → 2 → 3。driver は運営�
 |----------|------|
 | `preflight` | デバイス・ネットワーク・Zenoh 接続先への TCP 疎通・Docker 環境・既知問題・実行準備 |
 | `driver` | CAN 通信、driver / zenoh 稼働、GNSS / RTK、生 IMU、車両 status、Joy、最終指令、`/vehicle/status/*` |
-| `autoware` | ホスト全体のコンテナ（autoware / driver / zenoh の不足は失敗、追加・重複は警告）、`/control/command/control_cmd`・`/control/command/actuation_cmd` の受信、最後にアクセル指令値の確認（`accel_cmd > 0` かつ `brake_cmd = 0`） |
+| `autoware` | ホスト全体のコンテナ（autoware / driver / zenoh の不足は失敗、追加・重複は警告）、`/control/command/control_cmd`・`/control/command/actuation_cmd` の受信、参加者の joy（`/control/manual_controller/joy`）と手動コントローラの指令（`/control/control_mode_selector/manual/control_cmd`）の受信、最後に自動側のアクセル指令値の確認（`/control/control_mode_selector/auto/control_cmd` の `acceleration > 0`） |
 
 `/vehicle/status/*` は driver が発行するため driver 内で受信を検査し、Autoware 起動を要求しない。
 参加者側は CAN・GNSS・driver のトピック検査を重複して実行しない。
-アクセル指令確認は `/control/command/actuation_cmd` の同じメッセージ内の値で判定し、
-アクセル・ブレーキの指令値を表示する。ゼロアクセル・ブレーキ出力中・値の欠落や不正・未受信は失敗になる。
+アクセル指令確認は、自動側のコントローラが運転モードセレクタに出している `/control/control_mode_selector/auto/control_cmd` の
+加速度で判定し、その値を表示する。ゼロ以下・値の欠落や不正・未受信は失敗になる。車両に届く指令は、
+セレクタが手動モードの間は手動コントローラのものになるので、値の判定には使わない（[control-mode-selector.md](control-mode-selector.md)）。
+参加者の joy の受信は、実車ではセレクタが手動モードで起動し、joy で自動に切り替えるまで走り出さないため、必須の確認とする。
 通常のトピック確認と同じ待機秒数・試行回数を使う。確認対象は Autoware の指令値で、実ペダルや車両の加速ではない。
 コンテナ確認では現在の Compose project の autoware / driver / zenoh が必要で、
 監視用・rosbag・別 project・Compose 管理外のコンテナや重複起動は名前を表示して警告する。
@@ -408,7 +410,7 @@ make vehicle-tui-staff
 | 推奨ラベルの右寄せ・狭い端末での折り返し、ログ領域とキー選択の維持 |
 | 自動 preflight が運営にだけ走ること、サービス操作・停止観測で関連チェックの古い成功が消えること |
 | driver フェーズは Autoware なしで通り、autoware フェーズは車両側の検査を呼ばないこと |
-| Autoware のトピック確認の最後にアクセル正・ブレーキゼロを検査し、ゼロ・ブレーキ出力・不正値・未受信を失敗にすること |
+| Autoware のトピック確認で参加者の joy と手動コントローラの指令の受信を検査し、最後に自動側の指令の加速度が正であることを検査して、ゼロ以下・不正値・未受信を失敗にすること |
 | runtime / all の互換動作、失敗・警告の終了コード、フェーズ別の完了表示 |
 | アイドル中の再観測の判定（実行中は取り直さない・間隔の境界） |
 

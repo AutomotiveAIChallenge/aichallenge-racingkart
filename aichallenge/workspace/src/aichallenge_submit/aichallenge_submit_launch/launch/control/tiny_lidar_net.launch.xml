@@ -16,6 +16,7 @@
   <include file="$(find-pkg-share tiny_lidar_net_controller)/launch/tiny_lidar_net.launch.xml">
     <arg name="ckpt_path" value="$(var ckpt_path)"/>
     <arg name="model_type" value="$(var model_type)"/>
-    <arg name="control_cmd_topic" value="/control/command/control_cmd"/>
+    <!-- The command goes to the control mode selector, which forwards it to the vehicle. -->
+    <arg name="control_cmd_topic" value="/control/control_mode_selector/auto/control_cmd"/>
   </include>
 </launch>

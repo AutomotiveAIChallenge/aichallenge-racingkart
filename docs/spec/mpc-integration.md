@@ -8,7 +8,7 @@ MPC コントローラの内部設計（C++ 版と Python 版の構成・処理�
 
 ## 概要
 
-`multi_purpose_mpc_ros` は `aichallenge_submit` に統合済み。`reference.launch.xml` の `control_method` 引数で `mpc` / `pure_pursuit` / `tiny_lidar_net` / `pilot_net` / `joycon` を切り替えられる。デフォルトは `mpc`。
+`multi_purpose_mpc_ros` は `aichallenge_submit` に統合済み。`reference.launch.xml` の `control_method` 引数で `mpc` / `pure_pursuit` / `tiny_lidar_net` / `pilot_net` を切り替えられる。デフォルトは `mpc`。
 
 ## 現在のアーキテクチャ
 
@@ -71,7 +71,7 @@ reference.launch.xml (aichallenge_submit_launch)
 **出力:**
 | トピック名 | 型 | 備考 |
 |-----------|-----|------|
-| `/control/command/control_cmd` | AckermannControlCommand | **既存と同一** |
+| `/control/command/control_cmd` | AckermannControlCommand | **既存と同一**（ノードの既定の出力名。`control/mpc.launch.xml` の remap で `/control/control_mode_selector/auto/control_cmd` に付け替え、運転モードセレクタ経由で車両に届く。[control-mode-selector.md](control-mode-selector.md)） |
 | `/control/command/control_cmd_raw` | AckermannControlCommand | ゲイン適用前 |
 | `/mpc/prediction` | MarkerArray | 予測軌跡（可視化） |
 | `/mpc/ref_path` | MarkerArray | 参照パス（可視化） |
@@ -87,7 +87,7 @@ MPC コントローラは `simple_trajectory_generator` が出力する Trajecto
 
 ### アーキテクチャ: control_method による切り替え
 
-`control_method` launch 引数で `mpc` / `pure_pursuit` / `tiny_lidar_net` / `pilot_net` / `joycon` を選択できる。デフォルトは `mpc`。各コントローラは `<group if="...">` 内の `<include ... control/<name>.launch.xml>` で起動する（インライン `<node>` ではない）。
+`control_method` launch 引数で `mpc` / `pure_pursuit` / `tiny_lidar_net` / `pilot_net` を選択できる。デフォルトは `mpc`。各コントローラは `<group if="...">` 内の `<include ... control/<name>.launch.xml>` で起動する（インライン `<node>` ではない）。
 
 MPC コントローラは `simple_trajectory_generator` の軌跡入力を参照パスとして使い、MPC が持つ occupancy grid map から経路幅制限を計算する。
 
@@ -137,13 +137,14 @@ MPC コントローラは `simple_trajectory_generator` の軌跡入力を参照
 
 ### control_method 一覧
 
+手動走行は `control_method` では選ばない。常時起動の手動コントローラと運転モードセレクタが担う（[control-mode-selector.md](control-mode-selector.md)）。
+
 | 値 | コントローラ | 経路ソース | 用途 |
 |----|------------|-----------|------|
 | `mpc` (デフォルト) | `mpc_controller` | `simple_trajectory_generator` | 本番走行・タイムアタック |
 | `pure_pursuit` | `simple_pure_pursuit` | `simple_trajectory_generator` | デバッグ・比較検証 |
 | `tiny_lidar_net` | `tiny_lidar_net_controller` | LiDAR 直接 | E2E 学習ベース走行 |
 | `pilot_net` | `pilot_net_controller` | — | パイロットネット走行 |
-| `joycon` | joystick teleop | — | 手動操作 |
 
 ### 各ノードの扱い
 
@@ -175,7 +176,7 @@ aichallenge/workspace/src/aichallenge_submit/
 
 - `control_method` arg（L20）: デフォルト `mpc`
 - MPC コントローラは `<include file="$(find-pkg-share aichallenge_submit_launch)/launch/control/mpc.launch.xml">` で起動（インライン `<node>` ではなく専用 launch ファイル経由）
-- `pure_pursuit` / `tiny_lidar_net` / `pilot_net` / `joycon` も同様に各 `control/<name>.launch.xml` を include する構造
+- `pure_pursuit` / `tiny_lidar_net` / `pilot_net` も同様に各 `control/<name>.launch.xml` を include する構造
 
 ### ビルド
 
@@ -372,7 +373,7 @@ ros2 launch aichallenge_submit_launch mpc.launch.xml use_obstacle_avoidance:=tru
 |------|------|
 | 統合方式 | `control_method` launch 引数で切り替え |
 | デフォルト | `mpc`（MPC コントローラ） |
-| 切り替え | `pure_pursuit` / `tiny_lidar_net` / `pilot_net` / `joycon` |
+| 切り替え | `pure_pursuit` / `tiny_lidar_net` / `pilot_net` |
 | トピック互換 | 入出力ともに一致、リマップ不要 |
 | 経路参照 | MPC / Pure Pursuit ともに `simple_trajectory_generator` |
 | MPC 起動方式 | `<include control/mpc.launch.xml>` 経由（インライン node ではない） |

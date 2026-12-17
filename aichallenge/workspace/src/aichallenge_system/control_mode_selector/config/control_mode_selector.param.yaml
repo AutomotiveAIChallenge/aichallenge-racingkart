@@ -1,0 +1,7 @@
+/**:
+  ros__parameters:
+    initial_mode: autonomous
+    control_mode_publish_rate: 20.0
+    # Speed of the vehicle [m/s] at and above which the gear commands are dropped. They are also
+    # dropped until the velocity of the vehicle is received.
+    gear_change_max_speed: 0.5

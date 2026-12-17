@@ -76,7 +76,8 @@
 | トピック | 型 | 方向 | 値 / 意味 |
 |---|---|---|---|
 | `/awsim/state` | `std_msgs/String` | sub（AWSIM が publish） | 車両ごとの FSM 状態。既知の値: `spawned, grounded, ready, start, finish`。オーケストレータは `Grounded,Ready,Start` で録画/キャプチャを開始し、`Finish` で停止する（param: `vehicle_state_topic: /awsim/state`） |
-| `/awsim/control_mode_request_topic` | `std_msgs/Bool` | pub（複数 publisher → AWSIM） | `data=true` = AUTONOMOUS engage。publisher は `autostart_orchestrator`（自動）/ `make autoware-request-control`（手動一発）/ `teleop_manager`（ジョイ）/ rviz プラグイン。なお `control_mode_adapter.py` は Autoware の**サービス** `/control/control_mode_request`（`autoware_auto_vehicle_msgs/srv/ControlModeCommand`）を受け、AUTONOMOUS→`Bool(true)` / MANUAL→`Bool(false)` に変換してこのトピックへ中継する |
+| `/awsim/control_mode_request_topic` | `std_msgs/Bool` | pub（複数 publisher → AWSIM） | `data=true` = AUTONOMOUS engage。publisher は `autostart_orchestrator`（自動）/ `make autoware-request-control`（手動一発）/ rviz プラグイン。なお `control_mode_adapter.py` は Autoware の**サービス** `/control/control_mode_request`（`autoware_auto_vehicle_msgs/srv/ControlModeCommand`）を受け、AUTONOMOUS→`Bool(true)` / MANUAL→`Bool(false)` に変換してこのトピックへ中継する |
+| `/control/control_mode_selector/control_mode` | `autoware_auto_vehicle_msgs/ControlModeReport` | pub（`control_mode_selector` が所有） | 参加者の運転モード。`MANUAL`(4) / `AUTONOMOUS_STEER_ONLY`(2) / `AUTONOMOUS`(1)。20 Hz で周期 publish し、stamp は現在時刻。`/vehicle/status/control_mode` と同じ型・同じ出し方なので、手動走行の回数と時間の集計に同じ処理を使える。`/awsim/control_mode_request_topic` が切り替えるのは AWSIM 自身の入力モードで、これとは別物。詳細は [../spec/control-mode-selector.md](../spec/control-mode-selector.md) |
 
 ---
 
