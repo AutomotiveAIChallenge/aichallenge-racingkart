@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 .PHONY: autoware-build autoware-vehicle autoware-simulator autoware-request-initialpose autoware-request-control  awsim-request-start awsim-request-reset autoware-driver-zenoh autoware-driver-zenoh-rosbag setup-vehicle \
 	workspace-clean \
-	simulator dev dev2 dev3 dev4 driver zenoh rosbag download submission-extract rviz2 down down_all ps autoware-attach autoware-bash eval e2e vehicle-tui vehicle-tui-staff workspace
+	simulator dev dev2 dev3 dev4 web web2 web3 web4 driver zenoh rosbag download submission-extract rviz2 down down_all ps autoware-attach autoware-bash eval e2e vehicle-tui vehicle-tui-staff workspace
 
 # Used by docker-compose.yml for build/eval artifact ownership.
 HOST_UID ?= $(shell id -u)
@@ -84,10 +84,14 @@ rosbag:
 dev: SIM_MODE := dev
 dev: simulator autoware-simulator
 
+# web: dev の AWSIM をブラウザ版 AWSIM との中継に替える（web<N> は N 台）
+web: SIM_MODE := web
+web: simulator autoware-simulator
+
 # dev<N>: N台並列（autoware を compose -p 1..N / ROS_DOMAIN_ID=1..N で起動）
-$(addprefix dev,$(DEV_NS)): dev%:
+$(addprefix dev,$(DEV_NS)) $(addprefix web,$(DEV_NS)):
 	@$(MAKE) simulator SIM_MODE=$@ LOG_DIR=$(LOG_DIR)
-	@for p in $$(seq 1 $*); do LOG_DIR=$(LOG_DIR) ROS_DOMAIN_ID=$$p docker compose -p $$p up -d autoware; done
+	@for p in $$(seq 1 $(subst web,,$(subst dev,,$@))); do LOG_DIR=$(LOG_DIR) ROS_DOMAIN_ID=$$p docker compose -p $$p up -d autoware; done
 
 # e2e は練習兼提出参考モード（e2e.sh）。e2e-final.sh は make simulator-e2e-final。
 e2e: SIM_MODE := e2e
