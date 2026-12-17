@@ -126,9 +126,9 @@ evaluation.launch.xml              ← run_evaluation.bash のエントリ（単
         │       ├── localization（imu_gnss_poser, ekf_localizer, twist2accel）
         │       ├── planning（simple_trajectory_generator）
         │       ├── control（control_method で選択: mpc / pure_pursuit / tiny_lidar_net / pilot_net）
-        │       │     └── 出力は /control/cmd_selector/auto0/control_cmd（launch の remap）
+        │       │     └── 出力は /control/control_mode_selector/auto/control_cmd（launch の remap）
         │       └── map（lanelet2_map_loader）
-        ├── cmd_selector/cmd_selector.launch.xml  ← 自動と手動の指令を選び /control/command/control_cmd へ（常時起動）
+        ├── control_mode_selector/control_mode_selector.launch.xml  ← 自動と手動の指令を選び /control/command/control_cmd へ（常時起動）
         ├── manual_controller/manual_controller.launch.xml  ← joy から手動の指令とモード要求を作る（常時起動）
         │   └── joy_node / keyboard_to_joy_node（simulation:=true のとき。manual_controller_input_source で選択）
         ├── rviz2（オプション）
@@ -175,8 +175,8 @@ eval イメージビルド時にこのディレクトリ全体が提出 tar.gz �
 | `aichallenge_awsim_adapter` | AWSIM ⇄ Autoware トピック変換（現状無効、全行コメントアウト） |
 | `autostart_orchestrator_py` | 車両ごとの評価 FSM（rosbag / キャプチャ開始停止）+ `awsim_state_manager_node.py` |
 | `aichallenge_screen_recorder` | 画面キャプチャ録画（`cap-*.mp4` 生成） |
-| `cmd_selector` | コマンドセレクタ。自動と手動の制御指令・ギア指令を選んで車両へ転送し、運転モードを出す（[cmd-selector.md](cmd-selector.md)） |
-| `manual_controller` | 手動コントローラ。joy（またはキーボード）から手動の制御指令・ギア指令・モード要求を作る（[cmd-selector.md](cmd-selector.md)） |
+| `control_mode_selector` | 運転モードセレクタ。自動と手動の制御指令・ギア指令を選んで車両へ転送し、運転モードを出す（[control-mode-selector.md](control-mode-selector.md)） |
+| `manual_controller` | 手動コントローラ。joy（またはキーボード）から手動の制御指令・ギア指令・モード要求を作る（[control-mode-selector.md](control-mode-selector.md)） |
 | `v2x_msgs` | クロスドメイン間 V2X 通信用カスタムメッセージ |
 | `aichallenge_control_rviz_plugin` | RViz2 制御モードプラグイン |
 | `autoware_overlay_rviz_plugin` | RViz2 Autoware オーバーレイプラグイン |

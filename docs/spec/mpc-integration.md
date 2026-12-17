@@ -71,7 +71,7 @@ reference.launch.xml (aichallenge_submit_launch)
 **出力:**
 | トピック名 | 型 | 備考 |
 |-----------|-----|------|
-| `/control/command/control_cmd` | AckermannControlCommand | **既存と同一**（ノードの既定の出力名。`control/mpc.launch.xml` の remap で `/control/cmd_selector/auto0/control_cmd` に付け替え、コマンドセレクタ経由で車両に届く。[cmd-selector.md](cmd-selector.md)） |
+| `/control/command/control_cmd` | AckermannControlCommand | **既存と同一**（ノードの既定の出力名。`control/mpc.launch.xml` の remap で `/control/control_mode_selector/auto/control_cmd` に付け替え、運転モードセレクタ経由で車両に届く。[control-mode-selector.md](control-mode-selector.md)） |
 | `/control/command/control_cmd_raw` | AckermannControlCommand | ゲイン適用前 |
 | `/mpc/prediction` | MarkerArray | 予測軌跡（可視化） |
 | `/mpc/ref_path` | MarkerArray | 参照パス（可視化） |
@@ -137,7 +137,7 @@ MPC コントローラは `simple_trajectory_generator` の軌跡入力を参照
 
 ### control_method 一覧
 
-手動走行は `control_method` では選ばない。常時起動の手動コントローラとコマンドセレクタが担う（[cmd-selector.md](cmd-selector.md)）。
+手動走行は `control_method` では選ばない。常時起動の手動コントローラと運転モードセレクタが担う（[control-mode-selector.md](control-mode-selector.md)）。
 
 | 値 | コントローラ | 経路ソース | 用途 |
 |----|------------|-----------|------|

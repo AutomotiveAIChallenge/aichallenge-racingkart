@@ -12,17 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef CMD_SELECTOR_HPP_
-#define CMD_SELECTOR_HPP_
+#ifndef CONTROL_MODE_SELECTOR_HPP_
+#define CONTROL_MODE_SELECTOR_HPP_
 
-// Core logic of the command selector (independent of rclcpp::Node).
+// Core logic of the control mode selector (independent of rclcpp::Node).
 //
-// The selector owns the driving mode and chooses which control and gear commands are forwarded to
-// the vehicle:
-//   - AUTONOMOUS            : the commands of the selected autonomous input
-//   - AUTONOMOUS_STEER_ONLY : the steering of the selected autonomous input combined with the
-//                             longitudinal command of the manual input
+// The selector owns the control mode of the participant and chooses which control and gear
+// commands are forwarded to the vehicle:
+//   - AUTONOMOUS            : the commands of the autonomous input
+//   - AUTONOMOUS_STEER_ONLY : the steering of the autonomous input combined with the longitudinal
+//                             command of the manual input
 //   - MANUAL                : the commands of the manual input
+//
+// There is one autonomous input. Choosing between several controllers of the participant is the
+// job of the participant's own stack, before this selector.
 //
 // It is driven by the received messages: each on_*() call returns the message to publish for that
 // input, or std::nullopt when the input is not the active one. Nothing is published on its own, so
@@ -41,12 +44,10 @@
 #include <autoware_auto_control_msgs/msg/longitudinal_command.hpp>
 #include <autoware_auto_vehicle_msgs/msg/control_mode_report.hpp>
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 
-namespace cmd_selector
+namespace control_mode_selector
 {
 
 using autoware_auto_control_msgs::msg::AckermannControlCommand;
@@ -54,10 +55,7 @@ using autoware_auto_control_msgs::msg::AckermannLateralCommand;
 using autoware_auto_control_msgs::msg::LongitudinalCommand;
 using autoware_auto_vehicle_msgs::msg::ControlModeReport;
 
-// Number of autonomous inputs (auto0, auto1, auto2).
-constexpr std::size_t auto_input_count = 3;
-
-// Result of a mode or autonomous input request.
+// Result of a mode request.
 enum class RequestResult {
   Changed,    // the request was accepted and changed the state
   Unchanged,  // the request was accepted but the state already had that value
@@ -72,13 +70,13 @@ enum class GearCmdResult {
   SpeedUnknown,   // the speed of the vehicle has not been received: drop it
 };
 
-class CmdSelector
+class ControlModeSelector
 {
 public:
   // initial_mode is a ControlModeReport mode. gear_change_max_speed is the speed [m/s] at and above
   // which the gear commands are dropped. Throws std::invalid_argument when initial_mode is not one
   // of MANUAL, AUTONOMOUS_STEER_ONLY and AUTONOMOUS, or gear_change_max_speed is not positive.
-  CmdSelector(std::uint8_t initial_mode, double gear_change_max_speed);
+  ControlModeSelector(std::uint8_t initial_mode, double gear_change_max_speed);
 
   // True for MANUAL, AUTONOMOUS_STEER_ONLY and AUTONOMOUS.
   static bool is_supported_mode(std::uint8_t mode);
@@ -86,40 +84,34 @@ public:
   // Requests the driving mode (a ControlModeReport mode). The mode is kept until the next request.
   RequestResult request_mode(std::uint8_t mode);
 
-  // Requests the autonomous input to use (0 .. auto_input_count - 1).
-  RequestResult request_auto_index(std::size_t index);
-
-  // Control command of the autonomous input `index`. Its lateral part is always remembered for
+  // Control command of the autonomous input. Its lateral part is always remembered for
   // AUTONOMOUS_STEER_ONLY. Returns the command to publish:
-  //   - AUTONOMOUS            : the command as received, when `index` is the selected input
+  //   - AUTONOMOUS            : the command as received
   //   - AUTONOMOUS_STEER_ONLY : the command with its longitudinal part replaced by the latest one
-  //                             of the manual input, when `index` is the selected input and a
-  //                             manual command has been received
+  //                             of the manual input, when a manual command has been received
   //   - otherwise             : std::nullopt
-  std::optional<AckermannControlCommand> on_auto_control_cmd(
-    std::size_t index, const AckermannControlCommand & cmd);
+  std::optional<AckermannControlCommand> on_auto_control_cmd(const AckermannControlCommand & cmd);
 
   // Control command of the manual input. Its longitudinal part is always remembered for
   // AUTONOMOUS_STEER_ONLY. Returns the command to publish:
   //   - MANUAL                : the command as received
   //   - AUTONOMOUS_STEER_ONLY : the command with its lateral part replaced by the latest one of
-  //                             the selected autonomous input, when that input has sent a command
+  //                             the autonomous input, when that input has sent a command
   //   - otherwise             : std::nullopt
   std::optional<AckermannControlCommand> on_manual_control_cmd(const AckermannControlCommand & cmd);
 
   // Stores the latest longitudinal velocity of the vehicle [m/s]. Its sign is not used.
   void set_vehicle_velocity(double velocity);
 
-  // A gear command of the autonomous input `index` was received. The input is the active one in
-  // AUTONOMOUS when `index` is the selected input. A dropped command is not applied later.
-  GearCmdResult on_auto_gear_cmd(std::size_t index) const;
+  // A gear command of the autonomous input was received. The input is the active one in
+  // AUTONOMOUS. A dropped command is not applied later.
+  GearCmdResult on_auto_gear_cmd() const;
 
   // A gear command of the manual input was received. The input is the active one in MANUAL and
   // AUTONOMOUS_STEER_ONLY. A dropped command is not applied later.
   GearCmdResult on_manual_gear_cmd() const;
 
   std::uint8_t mode() const { return mode_; }
-  std::size_t auto_index() const { return auto_index_; }
 
 private:
   // Publish when the vehicle is standing still, the reason to drop the command otherwise.
@@ -128,12 +120,11 @@ private:
   std::uint8_t mode_;
   double gear_change_max_speed_;
   std::optional<double> vehicle_speed_;  // absolute value [m/s]
-  std::size_t auto_index_{0};
+  // Latest commands of each input, empty until the first one: AUTONOMOUS_STEER_ONLY combines them.
   std::optional<LongitudinalCommand> manual_longitudinal_;
-  // Latest lateral command of each autonomous input.
-  std::array<std::optional<AckermannLateralCommand>, auto_input_count> auto_laterals_;
+  std::optional<AckermannLateralCommand> auto_lateral_;
 };
 
-}  // namespace cmd_selector
+}  // namespace control_mode_selector
 
-#endif  // CMD_SELECTOR_HPP_
+#endif  // CONTROL_MODE_SELECTOR_HPP_

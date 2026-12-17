@@ -28,7 +28,7 @@
 namespace autoware_overlay_rviz_plugin
 {
 
-// Label of the driving mode reported by the command selector (cmd_selector): MANUAL,
+// Label of the driving mode reported by the control mode selector (control_mode_selector): MANUAL,
 // AUTONOMOUS_STEER_ONLY or AUTONOMOUS, each with its own color. The selector reports its mode
 // periodically, so the label turns to "NO REPORT" when the reports stop.
 class ControlModeDisplay

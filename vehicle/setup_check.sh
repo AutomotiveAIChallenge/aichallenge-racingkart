@@ -733,11 +733,11 @@ check_autoware_ros_topics() {
     check_ros_topic_once "autoware" "/control/command/actuation_cmd" "Actuation command"
 
     # 手動走行の経路。参加者の joy が車両に届き、手動コントローラが指令を出していること。
-    # 実車ではコマンドセレクタが手動モードで起動し、参加者が joy で自動に切り替えるまで
+    # 実車では運転モードセレクタが手動モードで起動し、参加者が joy で自動に切り替えるまで
     # 走り出さないので、joy の接続は走行に必須。
     log "${INFO} Manual driving topics"
     check_ros_topic_once "autoware" "/control/manual_controller/joy" "Participant joy input"
-    check_ros_topic_once "autoware" "/control/cmd_selector/manual/control_cmd" "Manual control command"
+    check_ros_topic_once "autoware" "/control/control_mode_selector/manual/control_cmd" "Manual control command"
 
     check_autoware_acceleration
 
@@ -746,10 +746,10 @@ check_autoware_ros_topics() {
 
 # 受信できるだけでなく、同じメッセージでアクセルが正・ブレーキがゼロかを確認する。
 check_autoware_acceleration() {
-    # 自動側のコントローラがコマンドセレクタに出している指令を見る。車両に届く
+    # 自動側のコントローラが運転モードセレクタに出している指令を見る。車両に届く
     # /control/command/control_cmd は、セレクタが手動モードの間は手動コントローラの指令に
     # なるので、自動走行が加速しようとしているかはここでしか分からない。
-    local topic="/control/cmd_selector/auto0/control_cmd"
+    local topic="/control/control_mode_selector/auto/control_cmd"
     local label="Autoware accelerator command"
     log "${INFO} ${label}: checking acceleration > 0 on ${topic}"
 

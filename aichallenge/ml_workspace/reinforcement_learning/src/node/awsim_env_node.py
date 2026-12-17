@@ -83,8 +83,8 @@ TOPIC_TF_STATIC = '/tf_static'
 TOPIC_CONTROL_CMD = '/awsim/control_cmd'
 TOPIC_CONTROL_MODE = '/awsim/control_mode_request_topic'
 TOPIC_RESET = '/awsim/reset'
-# 走行指令はコマンドセレクタの自動入力 auto0 へ出す。セレクタが車両へ転送する。
-TOPIC_ALT_CONTROL_CMD = '/control/cmd_selector/auto0/control_cmd'
+# 走行指令は運転モードセレクタの自動入力 auto へ出す。セレクタが車両へ転送する。
+TOPIC_ALT_CONTROL_CMD = '/control/control_mode_selector/auto/control_cmd'
 # セレクタを通ったあと、車両に実際に届く指令。
 TOPIC_VEHICLE_CONTROL_CMD = '/control/command/control_cmd'
 TOPIC_V2X_GNSS = '/v2x/gnss/nav_sat_fix'
@@ -118,8 +118,8 @@ class AWSIMEnvNode(Node):
     - /localization/kinematic_state
     - /planning/scenario_planning/trajectory
 
-    発行側では /control/cmd_selector/auto0/control_cmd と /awsim/reset を使う。
-    走行指令はコマンドセレクタを通って /control/command/control_cmd として車両に届く。
+    発行側では /control/control_mode_selector/auto/control_cmd と /awsim/reset を使う。
+    走行指令は運転モードセレクタを通って /control/command/control_cmd として車両に届く。
     /awsim/control_cmd と /v2x/gnss/nav_sat_fix は Publisher だけ用意してあるが、
     現状のAWSIMEnvでは未使用。
     """
@@ -693,7 +693,7 @@ class AWSIMEnvNode(Node):
         self.pub_control.publish(cmd)
 
     def publish_alt_control(self, steering: float, acceleration: float):
-        """コマンドセレクタの自動入力 auto0 に AckermannControlCommand を publish する。"""
+        """運転モードセレクタの自動入力 auto に AckermannControlCommand を publish する。"""
         cmd = AckermannControlCommand()
         now = self.get_clock().now().to_msg()
         cmd.stamp = now

@@ -155,13 +155,13 @@ class PhaseRoutingTest(unittest.TestCase):
         result, trace = self.run_phase("autoware", "autoware driver zenoh")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("OK Participant joy input: /control/manual_controller/joy", result.stdout)
-        self.assertIn("OK Manual control command: /control/cmd_selector/manual/control_cmd", result.stdout)
+        self.assertIn("OK Manual control command: /control/control_mode_selector/manual/control_cmd", result.stdout)
         self.assertIn("/control/manual_controller/joy", trace)
-        self.assertIn("/control/cmd_selector/manual/control_cmd", trace)
+        self.assertIn("/control/control_mode_selector/manual/control_cmd", trace)
 
     def test_missing_participant_joy_or_manual_command_fails(self):
         for topic, label in (("/control/manual_controller/joy", "Participant joy input"),
-                             ("/control/cmd_selector/manual/control_cmd", "Manual control command")):
+                             ("/control/control_mode_selector/manual/control_cmd", "Manual control command")):
             with self.subTest(topic=topic):
                 result, _ = self.run_phase("autoware", "autoware driver zenoh", failed_topic=topic)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -176,7 +176,7 @@ class PhaseRoutingTest(unittest.TestCase):
         self.assertIn("8 checks: 8 ok, 0 warn, 0 fail", result.stdout)
         self.assertGreater(result.stdout.index("OK Autoware accelerator command:"),
                            result.stdout.index("OK Manual control command:"))
-        self.assertIn("'/control/cmd_selector/auto0/control_cmd' --once --field longitudinal", trace)
+        self.assertIn("'/control/control_mode_selector/auto/control_cmd' --once --field longitudinal", trace)
         self.assertNotIn("ros2 topic pub", trace)
 
     def test_zero_and_negative_acceleration_fail_with_the_value(self):
@@ -219,7 +219,7 @@ class PhaseRoutingTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("OK Actuation command:", result.stdout)
         self.assertIn(
-            "FAIL Autoware accelerator command: no message on /control/cmd_selector/auto0/control_cmd",
+            "FAIL Autoware accelerator command: no message on /control/control_mode_selector/auto/control_cmd",
             result.stdout)
         self.assertEqual(trace.count("--field longitudinal"), 2)
 

@@ -27,9 +27,9 @@
   <let name="manual_controller_default_input_source" value="none"/>
   <let name="manual_controller_default_input_source" value="joy" if="$(var simulation)"/>
   <arg name="manual_controller_input_source" default="$(var manual_controller_default_input_source)" description="joystick input: joy | keyboard | keyboard_x11 | none"/>
-  <arg name="manual_controller_output_control_cmd" default="/control/cmd_selector/manual/control_cmd"/>
-  <arg name="manual_controller_output_gear_cmd" default="/control/cmd_selector/manual/gear_cmd"/>
-  <arg name="manual_controller_output_control_mode_request" default="/control/cmd_selector/control_mode_request"/>
+  <arg name="manual_controller_output_control_cmd" default="/control/control_mode_selector/manual/control_cmd"/>
+  <arg name="manual_controller_output_gear_cmd" default="/control/control_mode_selector/manual/gear_cmd"/>
+  <arg name="manual_controller_output_control_mode_request" default="/control/control_mode_selector/control_mode_request"/>
 
   <!-- The node runs in /control, so its joystick topic is /control/manual_controller/joy. -->
   <node pkg="manual_controller" exec="manual_controller_node" name="manual_controller" namespace="control" output="screen">

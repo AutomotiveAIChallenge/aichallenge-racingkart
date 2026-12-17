@@ -58,7 +58,7 @@
           "/control/manual_controller/joy"
         ],
         subscribers: [
-          "/control/cmd_selector/control_mode",
+          "/control/control_mode_selector/control_mode",
           "/control/command/control_cmd",
           "/localization/kinematic_state",
           "/planning/scenario_planning/trajectory",

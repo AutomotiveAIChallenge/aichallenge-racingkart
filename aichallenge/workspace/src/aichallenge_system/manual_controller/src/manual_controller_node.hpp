@@ -21,7 +21,7 @@
 // Topics (the node runs in the namespace /control, so `~` is /control/manual_controller):
 //   Subscription
 //     ~/joy                          sensor_msgs/Joy          joystick of the participant
-//   Publishers (remapped to the inputs of the command selector by the launch file)
+//   Publishers (remapped to the inputs of the control mode selector by the launch file)
 //     ~/output/control_cmd           AckermannControlCommand  manual command, every cycle
 //     ~/output/gear_cmd              GearCommand              only in the cycles with a gear
 //                                                             request (D-pad)

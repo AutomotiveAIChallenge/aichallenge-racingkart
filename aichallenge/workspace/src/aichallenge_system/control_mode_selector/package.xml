@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>cmd_selector</name>
+  <name>control_mode_selector</name>
   <version>0.1.0</version>
   <description>Selects the control and gear commands forwarded to the vehicle from the autonomous and manual inputs, and reports the driving mode.</description>
   <maintainer email="takeshi.iwanari@tier4.jp">Takeshi Iwanari</maintainer>
@@ -14,7 +14,6 @@
   <depend>autoware_auto_vehicle_msgs</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
-  <depend>std_msgs</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_ros</test_depend>

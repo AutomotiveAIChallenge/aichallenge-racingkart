@@ -83,8 +83,8 @@ Joy make_joy_with_buttons(const std::initializer_list<int> pressed)
 }
 
 // The node under test, started the way the launch file starts it (namespace /control, outputs
-// remapped to the inputs of the command selector, the shipped parameter file), and a helper node
-// that publishes the joystick and receives the outputs.
+// remapped to the inputs of the control mode selector, the shipped parameter file), and a helper
+// node that publishes the joystick and receives the outputs.
 class NodeHarness
 {
 public:
@@ -100,19 +100,19 @@ public:
     io_node_ = std::make_shared<rclcpp::Node>("manual_controller_node_test");
     joy_pub_ = io_node_->create_publisher<Joy>("/control/manual_controller/joy", 1);
     control_cmd_sub_ = io_node_->create_subscription<AckermannControlCommand>(
-      "/control/cmd_selector/manual/control_cmd", 1,
+      "/control/control_mode_selector/manual/control_cmd", 1,
       [this](const AckermannControlCommand::ConstSharedPtr msg) {
         control_cmd_ = *msg;
         ++control_cmd_count_;
       });
     gear_cmd_sub_ = io_node_->create_subscription<GearCommand>(
-      "/control/cmd_selector/manual/gear_cmd", 1,
+      "/control/control_mode_selector/manual/gear_cmd", 1,
       [this](const GearCommand::ConstSharedPtr msg) {
         gear_cmd_ = *msg;
         ++gear_cmd_count_;
       });
     control_mode_request_sub_ = io_node_->create_subscription<ControlModeReport>(
-      "/control/cmd_selector/control_mode_request", 1,
+      "/control/control_mode_selector/control_mode_request", 1,
       [this](const ControlModeReport::ConstSharedPtr msg) {
         control_mode_request_ = *msg;
         ++control_mode_request_count_;
@@ -128,9 +128,9 @@ public:
   {
     std::vector<std::string> arguments{
       "--ros-args", "-r", "__ns:=/control", "-r",
-      "~/output/control_cmd:=/control/cmd_selector/manual/control_cmd", "-r",
-      "~/output/gear_cmd:=/control/cmd_selector/manual/gear_cmd", "-r",
-      "~/output/control_mode_request:=/control/cmd_selector/control_mode_request"};
+      "~/output/control_cmd:=/control/control_mode_selector/manual/control_cmd", "-r",
+      "~/output/gear_cmd:=/control/control_mode_selector/manual/gear_cmd", "-r",
+      "~/output/control_mode_request:=/control/control_mode_selector/control_mode_request"};
     if (with_param_file) {
       arguments.push_back("--params-file");
       arguments.push_back(param_file);

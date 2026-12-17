@@ -1,8 +1,8 @@
 # manual_controller
 
-joy（またはキーボード）から、手動走行の制御指令・ギア指令・運転モードの切替要求を作るノード。出力は `cmd_selector` に入る。
+joy（またはキーボード）から、手動走行の制御指令・ギア指令・運転モードの切替要求を作るノード。出力は `control_mode_selector` に入る。
 
-仕組み全体の説明（操作、指令への換算、実車とシミュレーションの違い、制限事項）は [docs/spec/cmd-selector.md](../../../../../docs/spec/cmd-selector.md) にある。
+仕組み全体の説明（操作、指令への換算、実車とシミュレーションの違い、制限事項）は [docs/spec/control-mode-selector.md](../../../../../docs/spec/control-mode-selector.md) にある。
 
 ## ノード
 
@@ -11,9 +11,9 @@ joy（またはキーボード）から、手動走行の制御指令・ギア�
 | 向き | トピック | 型 |
 |---|---|---|
 | 入力 | `~/joy` | `sensor_msgs/Joy` |
-| 出力 | `~/output/control_cmd`（launch で `/control/cmd_selector/manual/control_cmd` に付け替え） | `autoware_auto_control_msgs/AckermannControlCommand` |
-| 出力 | `~/output/gear_cmd`（launch で `/control/cmd_selector/manual/gear_cmd` に付け替え） | `autoware_auto_vehicle_msgs/GearCommand` |
-| 出力 | `~/output/control_mode_request`（launch で `/control/cmd_selector/control_mode_request` に付け替え） | `autoware_auto_vehicle_msgs/ControlModeReport` |
+| 出力 | `~/output/control_cmd`（launch で `/control/control_mode_selector/manual/control_cmd` に付け替え） | `autoware_auto_control_msgs/AckermannControlCommand` |
+| 出力 | `~/output/gear_cmd`（launch で `/control/control_mode_selector/manual/gear_cmd` に付け替え） | `autoware_auto_vehicle_msgs/GearCommand` |
+| 出力 | `~/output/control_mode_request`（launch で `/control/control_mode_selector/control_mode_request` に付け替え） | `autoware_auto_vehicle_msgs/ControlModeReport` |
 
 `~` は `/control/manual_controller` である。制御指令は毎周期出す。ギア指令とモード要求は、要求がある周期だけ出す。
 
@@ -52,9 +52,9 @@ launch の引数は、同じ範囲で読み込まれるほかの launch ファ�
 | `manual_controller_param_path` | `config/manual_controller.param.yaml` | パラメータファイル |
 | `manual_controller_keyboard_param_path` | `config/keyboard_to_joy.param.yaml` | キーボードのノードのパラメータファイル |
 | `manual_controller_input_source` | `simulation` が真なら `joy`、偽なら `none` | joy の入力元（上の表） |
-| `manual_controller_output_control_cmd` | `/control/cmd_selector/manual/control_cmd` | 制御指令の出力先 |
-| `manual_controller_output_gear_cmd` | `/control/cmd_selector/manual/gear_cmd` | ギア指令の出力先 |
-| `manual_controller_output_control_mode_request` | `/control/cmd_selector/control_mode_request` | モード要求の出力先 |
+| `manual_controller_output_control_cmd` | `/control/control_mode_selector/manual/control_cmd` | 制御指令の出力先 |
+| `manual_controller_output_gear_cmd` | `/control/control_mode_selector/manual/gear_cmd` | ギア指令の出力先 |
+| `manual_controller_output_control_mode_request` | `/control/control_mode_selector/control_mode_request` | モード要求の出力先 |
 | `simulation` | `false` | シミュレーションか。真なら、AWSIM 用のアクセルとブレーキの表を使い、joy の入力元の既定値を `joy` にする |
 | `use_sim_time` | `false` | シミュレーションの時刻を使うか |
 
@@ -81,4 +81,4 @@ colcon test --packages-select manual_controller --event-handlers console_direct+
 colcon test-result --verbose
 ```
 
-`cmd_selector` と `manual_controller` を一度に実行するときは、`--executor sequential` を付ける。理由は [docs/spec/cmd-selector.md](../../../../../docs/spec/cmd-selector.md) の「テスト」にある。
+`control_mode_selector` と `manual_controller` を一度に実行するときは、`--executor sequential` を付ける。理由は [docs/spec/control-mode-selector.md](../../../../../docs/spec/control-mode-selector.md) の「テスト」にある。

@@ -12,15 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Integration test of CmdSelectorNode: checks the wiring of the node (parameters, topic names,
-// subscriptions, publishers and the timer of the mode report). The selection logic is covered by
-// test_cmd_selector.cpp.
+// Integration test of ControlModeSelectorNode: checks the wiring of the node (parameters, topic
+// names, subscriptions, publishers and the timer of the mode report). The selection logic is
+// covered by test_control_mode_selector.cpp.
 
-#include "cmd_selector_node.hpp"
+#include "control_mode_selector_node.hpp"
 
 #include <rclcpp/rclcpp.hpp>
-
-#include <std_msgs/msg/u_int8.hpp>
 
 #include <gtest/gtest.h>
 
@@ -32,11 +30,10 @@
 #include <string>
 #include <vector>
 
-namespace cmd_selector
+namespace control_mode_selector
 {
 namespace
 {
-using std_msgs::msg::UInt8;
 
 constexpr std::chrono::seconds timeout{10};
 
@@ -63,24 +60,19 @@ class NodeHarness
 public:
   explicit NodeHarness(const std::string & initial_mode)
   {
-    node_ = std::make_shared<CmdSelectorNode>(make_options(initial_mode));
+    node_ = std::make_shared<ControlModeSelectorNode>(make_options(initial_mode));
 
-    io_node_ = std::make_shared<rclcpp::Node>("cmd_selector_node_test");
-    for (std::size_t i = 0; i < auto_input_count; ++i) {
-      const std::string prefix = "/control/cmd_selector/auto" + std::to_string(i);
-      auto_control_cmd_pubs_.push_back(
-        io_node_->create_publisher<AckermannControlCommand>(prefix + "/control_cmd", 1));
-      auto_gear_cmd_pubs_.push_back(
-        io_node_->create_publisher<GearCommand>(prefix + "/gear_cmd", 1));
-    }
+    io_node_ = std::make_shared<rclcpp::Node>("control_mode_selector_node_test");
+    auto_control_cmd_pub_ = io_node_->create_publisher<AckermannControlCommand>(
+      "/control/control_mode_selector/auto/control_cmd", 1);
+    auto_gear_cmd_pub_ =
+      io_node_->create_publisher<GearCommand>("/control/control_mode_selector/auto/gear_cmd", 1);
     manual_control_cmd_pub_ = io_node_->create_publisher<AckermannControlCommand>(
-      "/control/cmd_selector/manual/control_cmd", 1);
+      "/control/control_mode_selector/manual/control_cmd", 1);
     manual_gear_cmd_pub_ =
-      io_node_->create_publisher<GearCommand>("/control/cmd_selector/manual/gear_cmd", 1);
+      io_node_->create_publisher<GearCommand>("/control/control_mode_selector/manual/gear_cmd", 1);
     control_mode_request_pub_ = io_node_->create_publisher<ControlModeReport>(
-      "/control/cmd_selector/control_mode_request", 1);
-    auto_index_request_pub_ =
-      io_node_->create_publisher<UInt8>("/control/cmd_selector/auto_index_request", 1);
+      "/control/control_mode_selector/control_mode_request", 1);
     velocity_status_pub_ =
       io_node_->create_publisher<VelocityReport>("/vehicle/status/velocity_status", 1);
 
@@ -91,19 +83,17 @@ public:
       "/control/command/gear_cmd", 1,
       [this](const GearCommand::ConstSharedPtr msg) { gear_cmd_ = *msg; });
     control_mode_sub_ = io_node_->create_subscription<ControlModeReport>(
-      "/control/cmd_selector/control_mode", 1, [this](const ControlModeReport::ConstSharedPtr msg) {
+      "/control/control_mode_selector/control_mode", 1,
+      [this](const ControlModeReport::ConstSharedPtr msg) {
         control_mode_ = *msg;
         ++control_mode_count_;
       });
-    auto_index_sub_ = io_node_->create_subscription<UInt8>(
-      "/control/cmd_selector/auto_index", 1,
-      [this](const UInt8::ConstSharedPtr msg) { auto_index_ = *msg; });
 
     executor_.add_node(node_);
     executor_.add_node(io_node_);
   }
 
-  // The namespace and the remappings of launch/cmd_selector.launch.xml.
+  // The namespace and the remappings of launch/control_mode_selector.launch.xml.
   static std::vector<std::string> make_arguments()
   {
     std::vector<std::string> arguments{"--ros-args", "-r", "__ns:=/control"};
@@ -111,21 +101,16 @@ public:
         arguments.push_back("-r");
         arguments.push_back(from + ":=" + to);
       };
-    const std::string selector = "/control/cmd_selector";
-    for (std::size_t i = 0; i < auto_input_count; ++i) {
-      const std::string input = "/auto" + std::to_string(i);
-      remap("~/input" + input + "/control_cmd", selector + input + "/control_cmd");
-      remap("~/input" + input + "/gear_cmd", selector + input + "/gear_cmd");
-    }
+    const std::string selector = "/control/control_mode_selector";
+    remap("~/input/auto/control_cmd", selector + "/auto/control_cmd");
+    remap("~/input/auto/gear_cmd", selector + "/auto/gear_cmd");
     remap("~/input/manual/control_cmd", selector + "/manual/control_cmd");
     remap("~/input/manual/gear_cmd", selector + "/manual/gear_cmd");
     remap("~/input/control_mode_request", selector + "/control_mode_request");
-    remap("~/input/auto_index_request", selector + "/auto_index_request");
     remap("~/input/velocity_status", "/vehicle/status/velocity_status");
     remap("~/output/control_cmd", "/control/command/control_cmd");
     remap("~/output/gear_cmd", "/control/command/gear_cmd");
     remap("~/output/control_mode", selector + "/control_mode");
-    remap("~/output/auto_index", selector + "/auto_index");
     return arguments;
   }
 
@@ -186,26 +171,15 @@ public:
       [this, &request]() { control_mode_request_pub_->publish(request); });
   }
 
-  // Requests the autonomous input until the node reports it.
-  bool request_auto_index(const std::uint8_t index)
-  {
-    UInt8 request;
-    request.data = index;
-    return spin_until(
-      [this, index]() { return auto_index_ && auto_index_->data == index; },
-      [this, &request]() { auto_index_request_pub_->publish(request); });
-  }
-
-  std::shared_ptr<CmdSelectorNode> node_;
+  std::shared_ptr<ControlModeSelectorNode> node_;
   rclcpp::Node::SharedPtr io_node_;
   rclcpp::executors::SingleThreadedExecutor executor_;
 
-  std::vector<rclcpp::Publisher<AckermannControlCommand>::SharedPtr> auto_control_cmd_pubs_;
-  std::vector<rclcpp::Publisher<GearCommand>::SharedPtr> auto_gear_cmd_pubs_;
+  rclcpp::Publisher<AckermannControlCommand>::SharedPtr auto_control_cmd_pub_;
+  rclcpp::Publisher<GearCommand>::SharedPtr auto_gear_cmd_pub_;
   rclcpp::Publisher<AckermannControlCommand>::SharedPtr manual_control_cmd_pub_;
   rclcpp::Publisher<GearCommand>::SharedPtr manual_gear_cmd_pub_;
   rclcpp::Publisher<ControlModeReport>::SharedPtr control_mode_request_pub_;
-  rclcpp::Publisher<UInt8>::SharedPtr auto_index_request_pub_;
   rclcpp::Publisher<VelocityReport>::SharedPtr velocity_status_pub_;
   // Velocity of the vehicle published while spinning [m/s]: standing still unless a test changes
   // it. Nothing is published when it is empty.
@@ -214,16 +188,14 @@ public:
   rclcpp::Subscription<AckermannControlCommand>::SharedPtr control_cmd_sub_;
   rclcpp::Subscription<GearCommand>::SharedPtr gear_cmd_sub_;
   rclcpp::Subscription<ControlModeReport>::SharedPtr control_mode_sub_;
-  rclcpp::Subscription<UInt8>::SharedPtr auto_index_sub_;
 
   std::optional<AckermannControlCommand> control_cmd_;
   std::optional<GearCommand> gear_cmd_;
   std::optional<ControlModeReport> control_mode_;
-  std::optional<UInt8> auto_index_;
   int control_mode_count_{0};
 };
 
-class CmdSelectorNodeTest : public ::testing::Test
+class ControlModeSelectorNodeTest : public ::testing::Test
 {
 protected:
   static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
@@ -256,23 +228,23 @@ TEST(ModeName, NamesTheSupportedModes)
   EXPECT_STREQ(mode_name(ControlModeReport::NOT_READY), "UNSUPPORTED");
 }
 
-TEST_F(CmdSelectorNodeTest, ThrowsOnInvalidInitialMode)
+TEST_F(ControlModeSelectorNodeTest, ThrowsOnInvalidInitialMode)
 {
-  EXPECT_THROW(CmdSelectorNode(NodeHarness::make_options("auto")), std::invalid_argument);
+  EXPECT_THROW(ControlModeSelectorNode(NodeHarness::make_options("auto")), std::invalid_argument);
 }
 
 // The parameters have no default in the code: the parameter file is the single source.
-TEST_F(CmdSelectorNodeTest, ThrowsWhenAParameterIsMissing)
+TEST_F(ControlModeSelectorNodeTest, ThrowsWhenAParameterIsMissing)
 {
   EXPECT_THROW(
-    CmdSelectorNode(rclcpp::NodeOptions()),
+    ControlModeSelectorNode(rclcpp::NodeOptions()),
     rclcpp::exceptions::UninitializedStaticallyTypedParameterException);
 }
 
-TEST_F(CmdSelectorNodeTest, ThrowsOnNonPositivePublishRate)
+TEST_F(ControlModeSelectorNodeTest, ThrowsOnNonPositivePublishRate)
 {
   EXPECT_THROW(
-    CmdSelectorNode(NodeHarness::make_options("autonomous", 0.0)), std::invalid_argument);
+    ControlModeSelectorNode(NodeHarness::make_options("autonomous", 0.0)), std::invalid_argument);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -281,7 +253,7 @@ TEST_F(CmdSelectorNodeTest, ThrowsOnNonPositivePublishRate)
 
 // The report is published periodically from the start, with the current time as its stamp, like
 // /vehicle/status/control_mode of the vehicle driver.
-TEST_F(CmdSelectorNodeTest, ReportsTheInitialModePeriodically)
+TEST_F(ControlModeSelectorNodeTest, ReportsTheInitialModePeriodically)
 {
   for (const auto & [name, mode] :
     {std::pair{"autonomous", ControlModeReport::AUTONOMOUS},
@@ -292,12 +264,10 @@ TEST_F(CmdSelectorNodeTest, ReportsTheInitialModePeriodically)
     ASSERT_TRUE(harness.spin_until([&harness]() { return harness.control_mode_count_ >= 5; }));
     EXPECT_EQ(harness.control_mode_->mode, mode);
     EXPECT_NE(rclcpp::Time(harness.control_mode_->stamp).nanoseconds(), 0);
-    ASSERT_TRUE(harness.auto_index_.has_value());
-    EXPECT_EQ(harness.auto_index_->data, 0U);
   }
 }
 
-TEST_F(CmdSelectorNodeTest, ReportsTheRequestedMode)
+TEST_F(ControlModeSelectorNodeTest, ReportsTheRequestedMode)
 {
   NodeHarness harness("autonomous");
 
@@ -306,7 +276,7 @@ TEST_F(CmdSelectorNodeTest, ReportsTheRequestedMode)
   EXPECT_TRUE(harness.request_mode(ControlModeReport::AUTONOMOUS));
 }
 
-TEST_F(CmdSelectorNodeTest, KeepsTheModeOnUnsupportedRequest)
+TEST_F(ControlModeSelectorNodeTest, KeepsTheModeOnUnsupportedRequest)
 {
   NodeHarness harness("manual");
   ControlModeReport request;
@@ -325,7 +295,7 @@ TEST_F(CmdSelectorNodeTest, KeepsTheModeOnUnsupportedRequest)
 // Forwarding (topic names as used by the launch file)
 // ---------------------------------------------------------------------------------------------
 
-TEST_F(CmdSelectorNodeTest, ForwardsAuto0CommandsInAutonomous)
+TEST_F(ControlModeSelectorNodeTest, ForwardsAutoCommandsInAutonomous)
 {
   NodeHarness harness("autonomous");
   const auto control_cmd = make_control_cmd(0.1F, 0.5F);
@@ -334,15 +304,15 @@ TEST_F(CmdSelectorNodeTest, ForwardsAuto0CommandsInAutonomous)
   ASSERT_TRUE(harness.spin_until(
     [&harness]() { return harness.control_cmd_ && harness.gear_cmd_; },
     [&harness, &control_cmd, &gear_cmd]() {
-      harness.auto_control_cmd_pubs_[0]->publish(control_cmd);
-      harness.auto_gear_cmd_pubs_[0]->publish(gear_cmd);
+      harness.auto_control_cmd_pub_->publish(control_cmd);
+      harness.auto_gear_cmd_pub_->publish(gear_cmd);
     }));
 
   EXPECT_EQ(*harness.control_cmd_, control_cmd);
   EXPECT_EQ(*harness.gear_cmd_, gear_cmd);
 }
 
-TEST_F(CmdSelectorNodeTest, ForwardsNothingFromTheManualInputInAutonomous)
+TEST_F(ControlModeSelectorNodeTest, ForwardsNothingFromTheManualInputInAutonomous)
 {
   NodeHarness harness("autonomous");
   ASSERT_TRUE(harness.spin_until([&harness]() { return harness.control_mode_.has_value(); }));
@@ -357,7 +327,7 @@ TEST_F(CmdSelectorNodeTest, ForwardsNothingFromTheManualInputInAutonomous)
   EXPECT_FALSE(harness.gear_cmd_.has_value());
 }
 
-TEST_F(CmdSelectorNodeTest, ForwardsManualCommandsAfterTheModeRequest)
+TEST_F(ControlModeSelectorNodeTest, ForwardsManualCommandsAfterTheModeRequest)
 {
   NodeHarness harness("autonomous");
   const auto auto_cmd = make_control_cmd(0.1F, 0.5F);
@@ -369,8 +339,8 @@ TEST_F(CmdSelectorNodeTest, ForwardsManualCommandsAfterTheModeRequest)
   ASSERT_TRUE(harness.spin_until(
     [&harness]() { return harness.control_cmd_ && harness.gear_cmd_; },
     [&harness, &auto_cmd, &manual_cmd, &manual_gear]() {
-      harness.auto_control_cmd_pubs_[0]->publish(auto_cmd);
-      harness.auto_gear_cmd_pubs_[0]->publish(make_gear_cmd(GearCommand::REVERSE));
+      harness.auto_control_cmd_pub_->publish(auto_cmd);
+      harness.auto_gear_cmd_pub_->publish(make_gear_cmd(GearCommand::REVERSE));
       harness.manual_control_cmd_pub_->publish(manual_cmd);
       harness.manual_gear_cmd_pub_->publish(manual_gear);
     }));
@@ -382,7 +352,7 @@ TEST_F(CmdSelectorNodeTest, ForwardsManualCommandsAfterTheModeRequest)
 
 // The gear command is dropped while the vehicle moves and until its velocity is received; the
 // control command is not affected.
-TEST_F(CmdSelectorNodeTest, DropsTheGearCommandWhileTheVehicleMoves)
+TEST_F(ControlModeSelectorNodeTest, DropsTheGearCommandWhileTheVehicleMoves)
 {
   NodeHarness harness("manual");
   const auto manual_cmd = make_control_cmd(0.3F, -1.0F);
@@ -414,13 +384,14 @@ TEST_F(CmdSelectorNodeTest, DropsTheGearCommandWhileTheVehicleMoves)
   EXPECT_EQ(*harness.gear_cmd_, manual_gear);
 }
 
-TEST_F(CmdSelectorNodeTest, ThrowsOnNonPositiveGearChangeMaxSpeed)
+TEST_F(ControlModeSelectorNodeTest, ThrowsOnNonPositiveGearChangeMaxSpeed)
 {
   EXPECT_THROW(
-    CmdSelectorNode(NodeHarness::make_options("autonomous", 20.0, 0.0)), std::invalid_argument);
+    ControlModeSelectorNode(NodeHarness::make_options("autonomous", 20.0, 0.0)),
+    std::invalid_argument);
 }
 
-TEST_F(CmdSelectorNodeTest, CombinesAutoSteeringAndManualAccelerationInSteerOnly)
+TEST_F(ControlModeSelectorNodeTest, CombinesAutoSteeringAndManualAccelerationInSteerOnly)
 {
   NodeHarness harness("autonomous");
   const auto auto_cmd = make_control_cmd(0.1F, 0.5F);
@@ -432,7 +403,7 @@ TEST_F(CmdSelectorNodeTest, CombinesAutoSteeringAndManualAccelerationInSteerOnly
     [&harness]() { return harness.control_cmd_.has_value(); },
     [&harness, &auto_cmd, &manual_cmd]() {
       harness.manual_control_cmd_pub_->publish(manual_cmd);
-      harness.auto_control_cmd_pubs_[0]->publish(auto_cmd);
+      harness.auto_control_cmd_pub_->publish(auto_cmd);
     }));
 
   EXPECT_EQ(harness.control_cmd_->lateral, auto_cmd.lateral);
@@ -441,14 +412,14 @@ TEST_F(CmdSelectorNodeTest, CombinesAutoSteeringAndManualAccelerationInSteerOnly
 
 // The autonomous controller sent a command and then stopped: the manual brake is still forwarded,
 // with the last steering of the autonomous input.
-TEST_F(CmdSelectorNodeTest, ForwardsTheManualBrakeInSteerOnlyAfterTheAutoInputStops)
+TEST_F(ControlModeSelectorNodeTest, ForwardsTheManualBrakeInSteerOnlyAfterTheAutoInputStops)
 {
   NodeHarness harness("autonomous");
   const auto auto_cmd = make_control_cmd(0.1F, 0.5F);
   const auto manual_cmd = make_control_cmd(0.3F, -1.0F);
   ASSERT_TRUE(harness.spin_until(
     [&harness]() { return harness.control_cmd_.has_value(); },
-    [&harness, &auto_cmd]() { harness.auto_control_cmd_pubs_[0]->publish(auto_cmd); }));
+    [&harness, &auto_cmd]() { harness.auto_control_cmd_pub_->publish(auto_cmd); }));
   ASSERT_TRUE(harness.request_mode(ControlModeReport::AUTONOMOUS_STEER_ONLY));
   harness.spin_for(std::chrono::milliseconds(200));
 
@@ -461,44 +432,11 @@ TEST_F(CmdSelectorNodeTest, ForwardsTheManualBrakeInSteerOnlyAfterTheAutoInputSt
   EXPECT_EQ(harness.control_cmd_->longitudinal, manual_cmd.longitudinal);
 }
 
-TEST_F(CmdSelectorNodeTest, ForwardsTheRequestedAutoInput)
-{
-  NodeHarness harness("autonomous");
-  const auto auto0_cmd = make_control_cmd(0.1F, 0.5F);
-  const auto auto2_cmd = make_control_cmd(0.2F, 0.6F);
-  ASSERT_TRUE(harness.request_auto_index(2));
-
-  ASSERT_TRUE(harness.spin_until(
-    [&harness]() { return harness.control_cmd_.has_value(); },
-    [&harness, &auto0_cmd, &auto2_cmd]() {
-      harness.auto_control_cmd_pubs_[0]->publish(auto0_cmd);
-      harness.auto_control_cmd_pubs_[2]->publish(auto2_cmd);
-    }));
-  harness.spin_for(std::chrono::milliseconds(200));
-
-  EXPECT_EQ(*harness.control_cmd_, auto2_cmd);
-}
-
-TEST_F(CmdSelectorNodeTest, KeepsTheAutoInputOnOutOfRangeRequest)
-{
-  NodeHarness harness("autonomous");
-  ASSERT_TRUE(harness.request_auto_index(1));
-  UInt8 request;
-  request.data = 3;
-
-  harness.control_mode_count_ = 0;
-  ASSERT_TRUE(harness.spin_until(
-    [&harness]() { return harness.control_mode_count_ >= 5; },
-    [&harness, &request]() { harness.auto_index_request_pub_->publish(request); }));
-
-  EXPECT_EQ(harness.auto_index_->data, 1U);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Detection of a controller that publishes straight to the output topic
 // ---------------------------------------------------------------------------------------------
 
-TEST_F(CmdSelectorNodeTest, CountsForeignPublishersOnTheOutputTopics)
+TEST_F(ControlModeSelectorNodeTest, CountsForeignPublishersOnTheOutputTopics)
 {
   NodeHarness harness("autonomous");
   harness.spin_for(std::chrono::milliseconds(200));
@@ -518,4 +456,4 @@ TEST_F(CmdSelectorNodeTest, CountsForeignPublishersOnTheOutputTopics)
 }
 
 }  // namespace
-}  // namespace cmd_selector
+}  // namespace control_mode_selector

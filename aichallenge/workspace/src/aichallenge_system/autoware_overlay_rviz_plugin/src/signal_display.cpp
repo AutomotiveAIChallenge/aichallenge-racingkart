@@ -147,9 +147,9 @@ void SignalDisplay::onInitialize()
   traffic_topic_property_->initialize(rviz_ros_node);
 
   control_mode_topic_property_ = std::make_unique<rviz_common::properties::RosTopicProperty>(
-    "Control Mode Topic", "/control/cmd_selector/control_mode",
+    "Control Mode Topic", "/control/control_mode_selector/control_mode",
     "autoware_auto_vehicle_msgs/msg/ControlModeReport",
-    "Topic for the driving mode of the command selector", this,
+    "Topic for the driving mode of the control mode selector", this,
     SLOT(topic_updated_control_mode()));
   control_mode_topic_property_->initialize(rviz_ros_node);
 }

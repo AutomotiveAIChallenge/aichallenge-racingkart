@@ -87,7 +87,7 @@ multi_purpose_mpc_ros/
 | 入力 | `control/control_mode_request_topic` | `std_msgs/Bool` | true で制御有効化 |
 | 入力 | `/control/mpc/stop_request` | `std_msgs/Empty` | 制御無効化（減速停止） |
 | 入力 | `/v2x/vehicle_positions` | `v2x_msgs/V2XVehiclePositionArray` | 他車両位置（`use_obstacle_avoidance=true` 時のみ購読） |
-| 出力 | `/control/command/control_cmd` | `autoware_auto_control_msgs/AckermannControlCommand` | 制御指令（舵角に `steering_tire_angle_gain_var` を乗算）。`control/mpc.launch.xml` の remap で `/control/cmd_selector/auto0/control_cmd` に付け替えて起動する |
+| 出力 | `/control/command/control_cmd` | `autoware_auto_control_msgs/AckermannControlCommand` | 制御指令（舵角に `steering_tire_angle_gain_var` を乗算）。`control/mpc.launch.xml` の remap で `/control/control_mode_selector/auto/control_cmd` に付け替えて起動する |
 | 出力 | `/control/command/control_cmd_raw` | 同上 | ゲイン乗算前の制御指令 |
 | 出力 | `/mpc/prediction` | `visualization_msgs/MarkerArray` | 予測軌跡（約 4Hz） |
 | 出力 | `/mpc/ref_path` | `visualization_msgs/MarkerArray` | 参照パス（transient_local、起動時に1回） |

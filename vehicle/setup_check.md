@@ -257,16 +257,16 @@ docker compose -f ../docker-compose.yml exec -T driver bash -lc \
 
 続けて `autoware` コンテナ内で次のトピックの受信を確認します。
 
-- `/control/command/control_cmd`（コマンドセレクタの出力。車両に届く最終の指令）
+- `/control/command/control_cmd`（運転モードセレクタの出力。車両に届く最終の指令）
 - `/control/command/actuation_cmd`（`control_cmd` を受けたときにだけ出るので、変換ノードまで届いていることが分かる）
 - `/control/manual_controller/joy`（参加者の joy。参加者 PC で joy と zenoh を起動している必要がある）
-- `/control/cmd_selector/manual/control_cmd`（手動コントローラの指令）
+- `/control/control_mode_selector/manual/control_cmd`（手動コントローラの指令）
 
-実車ではコマンドセレクタが手動モードで起動し、参加者が joy の Y を押して自動に切り替えるまで走り出しません。
+実車では運転モードセレクタが手動モードで起動し、参加者が joy の Y を押して自動に切り替えるまで走り出しません。
 そのため、参加者の joy が車両に届いていることを走行前の必須条件として確認します。
 
-最後に `/control/cmd_selector/auto0/control_cmd` の `longitudinal` を受信し、`acceleration > 0` を確認します。
-これは自動側のコントローラ（mpc など）がコマンドセレクタに出している指令です。加速度の値を表示し、
+最後に `/control/control_mode_selector/auto/control_cmd` の `longitudinal` を受信し、`acceleration > 0` を確認します。
+これは自動側のコントローラ（mpc など）が運転モードセレクタに出している指令です。加速度の値を表示し、
 ゼロ以下、値の欠落・不正、未受信の場合は失敗にします。
 `ROS_TOPIC_TIMEOUT_SEC`（デフォルト4秒）・`ROS_TOPIC_RETRY`（デフォルト2回）を使って再試行します。
 車両に届く `/control/command/control_cmd` は、セレクタが手動モードの間は手動コントローラの指令になるので、
@@ -386,8 +386,8 @@ $ ./setup_check.sh --phase autoware
 ✅ Actuation command: /control/command/actuation_cmd
 ℹ️ Manual driving topics
 ✅ Participant joy input: /control/manual_controller/joy
-✅ Manual control command: /control/cmd_selector/manual/control_cmd
-ℹ️ Autoware accelerator command: checking acceleration > 0 on /control/cmd_selector/auto0/control_cmd
+✅ Manual control command: /control/control_mode_selector/manual/control_cmd
+ℹ️ Autoware accelerator command: checking acceleration > 0 on /control/control_mode_selector/auto/control_cmd
 ✅ Autoware accelerator command: acceleration=0.7
 📊 8 checks: 8 ok, 0 warn, 0 fail
    Autoware チェック完了。
