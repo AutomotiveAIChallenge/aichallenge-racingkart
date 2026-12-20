@@ -16,7 +16,7 @@
   <depend>rviz_common</depend>
   <depend>geometry_msgs</depend>
   <depend>rosidl_typesupport_introspection_cpp</depend>
-  <depend>std_msgs</depend>
+  <depend>autoware_auto_vehicle_msgs</depend>
   <depend>std_srvs</depend>
   <depend>qtbase5-dev</depend>
   <depend>qtbase5-dev-tools</depend>

@@ -16,7 +16,6 @@ import rclpy
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
-from std_msgs.msg import Bool
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
@@ -27,7 +26,6 @@ _DashboardPayload = tuple[str, str, Optional[str], bool, bool, str, str]
 class AutostartOrchestrator(Node):
     _STATE_BOOT = "BOOT"
     _STATE_WAIT_INITIAL_POSE = "WAIT_INITIAL_POSE"
-    _STATE_REQUEST_CONTROL_MODE = "REQUEST_CONTROL_MODE"
     _STATE_IDLE = "IDLE"
     _STATE_WAIT_START = "WAIT_START"
     _STATE_RUNNING = "RUNNING"
@@ -41,7 +39,6 @@ class AutostartOrchestrator(Node):
     _WORKFLOW_STATES = (
         _STATE_BOOT,
         _STATE_WAIT_INITIAL_POSE,
-        _STATE_REQUEST_CONTROL_MODE,
         _STATE_IDLE,
         _STATE_WAIT_START,
         _STATE_RUNNING,
@@ -76,9 +73,7 @@ class AutostartOrchestrator(Node):
             "enable_capture",
             "enable_rosbag",
             "call_initial_pose",
-            "request_control_mode",
             "initial_pose_service",
-            "control_mode_request_topic",
             "capture_service",
             "rosbag_topics",
             "rosbag_output",
@@ -131,9 +126,6 @@ class AutostartOrchestrator(Node):
         )
         self._cli_capture = self.create_client(
             Trigger, str(self.get_parameter("capture_service").value), callback_group=cbg
-        )
-        self._pub_control_mode = self.create_publisher(
-            Bool, str(self.get_parameter("control_mode_request_topic").value), 1
         )
 
         self._capture_started = False
@@ -464,14 +456,7 @@ class AutostartOrchestrator(Node):
                 self._cond.wait(timeout=1.0)
         return False, self._last_vehicle_state
 
-    def _do_start_initialization(self, call_initial_pose: bool, request_control_mode: bool) -> None:
-        if not (call_initial_pose or request_control_mode):
-            self._set_workflow_state(
-                self._STATE_REQUEST_CONTROL_MODE,
-                "initial pose / control mode disabled",
-            )
-            return
-
+    def _do_start_initialization(self, call_initial_pose: bool) -> None:
         if call_initial_pose:
             timeout_sec = float(self.get_parameter("initial_pose_service_timeout_sec").value)
             timeout_arg: Optional[float] = timeout_sec if timeout_sec > 0.0 else None
@@ -496,21 +481,6 @@ class AutostartOrchestrator(Node):
                 self.get_logger().warn(
                     "skip initial pose (service not found within timeout); proceeding to capture/rosbag"
                 )
-
-        self._set_workflow_state(self._STATE_REQUEST_CONTROL_MODE, "initial pose completed")
-
-        if request_control_mode:
-            self._set_workflow_state(
-                self._STATE_REQUEST_CONTROL_MODE,
-                f"requesting control mode on {self.get_parameter('control_mode_request_topic').value}",
-            )
-            ok, msg = self._publish_control_mode()
-            if ok:
-                self.get_logger().info(f"control mode request: success={ok} msg={msg}")
-            else:
-                self.get_logger().warn(f"skip control mode request: {msg}")
-
-        self._set_workflow_state(self._STATE_REQUEST_CONTROL_MODE, "initialization done")
 
     def _wait_for_service(self, client, timeout_sec: Optional[float] = None) -> bool:
         if timeout_sec is None:
@@ -543,15 +513,6 @@ class AutostartOrchestrator(Node):
                 pass
             return (False, f"timeout ({timeout_sec}s)")
         return result
-
-    def _publish_control_mode(self) -> tuple[bool, str]:
-        p = self.get_parameter
-        topic = str(p("control_mode_request_topic").value)
-
-        msg = Bool()
-        msg.data = True
-        self._pub_control_mode.publish(msg)
-        return True, f"published to {topic} data={msg.data}"
 
     def _output_dir(self) -> Path:
         path = Path.cwd()
@@ -954,7 +915,6 @@ class AutostartOrchestrator(Node):
             self._set_workflow_state(self._STATE_BOOT, "worker started")
 
             call_initial_pose = bool(self.get_parameter("call_initial_pose").value)
-            request_control_mode = bool(self.get_parameter("request_control_mode").value)
             enable_capture = bool(self.get_parameter("enable_capture").value)
             enable_rosbag = bool(self.get_parameter("enable_rosbag").value)
             enable_motion_analytics = bool(self.get_parameter("enable_motion_analytics").value)
@@ -987,7 +947,7 @@ class AutostartOrchestrator(Node):
                 self._set_workflow_state(self._STATE_WAIT_START, "start_on_vehicle_state is empty; start immediately")
                 self.get_logger().info("start_on_vehicle_state is empty; starting immediately")
 
-            self._do_start_initialization(call_initial_pose, request_control_mode)
+            self._do_start_initialization(call_initial_pose)
 
             if not (enable_capture or enable_rosbag):
                 self._set_workflow_state(self._STATE_RUNNING, "running without recording")

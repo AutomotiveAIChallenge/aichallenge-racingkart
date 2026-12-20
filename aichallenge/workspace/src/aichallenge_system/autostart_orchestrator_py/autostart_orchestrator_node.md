@@ -27,11 +27,6 @@ Autostart オーケストレータは、車両状態を起点にデータ収集�
 - `initial_pose_service`（default: `/set_initial_pose`）: `std_srvs/srv/Trigger`
 - `capture_service`（default: `/debug/service/capture_screen`）: `std_srvs/srv/Trigger`
 
-## publish
-
-- `control_mode_request_topic`（default: `/awsim/control_mode_request_topic`）へ `std_msgs/Bool(True)`
-  - `request_control_mode=true` のときに送信
-
 ## ローカル処理
 
 - rosbag 録画子プロセス起動/停止（`subprocess`）
@@ -82,20 +77,28 @@ output/
 
 1. `BOOT`
 2. `WAIT_INITIAL_POSE`
-3. `REQUEST_CONTROL_MODE`
+30
 4. `IDLE`
-5. `WAIT_START`
-6. `RECORDING`
-7. `WAIT_STOP`
-8. `AUTO_STOP_DISABLED`
-9. `STOPPING`
-10. `POST_PROCESS`
-11. `FINISHED`
-12. `ERROR`
+51
+6. `WAIT_START`
+72
+8. `RECORDING`
+93
+10. `WAIT_STOP`
+114
+1. `AUTO_STOP_DISABLED`
+85
+1. `STOPPING`
+86
+1. `POST_PROCESS`
+87
+1. `FINISHED`
+88
+1. `ERROR`
 
 ## 制御フロー（要約）
 
-1. `start_on_vehicle_state` で開始待機し、到達時に初期化 (`/set_initial_pose` と `control_mode_request_topic`) を実行
+1. `start_on_vehicle_state` で開始待機し、到達時に初期化 (`/set_initial_pose`) を実行
 2. 記録開始 (`enable_capture`, `enable_rosbag`)
 3. `RECORDING` 開始
 4. `stop_on_vehicle_state` 到達で停止処理実行（`STOPPING`）
@@ -119,9 +122,7 @@ output/
 - `motion_analytics_cmd`（default: `ros2 run aichallenge_system_launch motion_analytics.py`）
 - `motion_analytics_input_dir`（default: 空。空なら `<cwd>/<rosbag_output>` を入力に使う）
 - `call_initial_pose`
-- `request_control_mode`
 - `initial_pose_service`
-- `control_mode_request_topic`
 - `capture_service`
 - `enable_debug_visualization`（任意: default false）
 

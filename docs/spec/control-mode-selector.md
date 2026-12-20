@@ -46,7 +46,7 @@ AWSIM と実車の変換ノードが受けるトピック（`/control/command/co
 | `/control/control_mode_selector/auto/gear_cmd` | `autoware_auto_vehicle_msgs/GearCommand` | 自動側のコントローラ → `control_mode_selector` |
 | `/control/control_mode_selector/manual/control_cmd` | `AckermannControlCommand` | `manual_controller` → `control_mode_selector` |
 | `/control/control_mode_selector/manual/gear_cmd` | `GearCommand` | `manual_controller` → `control_mode_selector` |
-| `/control/control_mode_selector/control_mode_request` | `autoware_auto_vehicle_msgs/ControlModeReport` | `manual_controller` → `control_mode_selector` |
+| `/control/control_mode_selector/control_mode_request` | `autoware_auto_vehicle_msgs/ControlModeReport` | `manual_controller`・RViz・CLI・adapter・強化学習環境 → `control_mode_selector` |
 | `/control/control_mode_selector/control_mode` | `ControlModeReport` | `control_mode_selector` → 集計・rosbag・参加者 PC |
 | `/control/command/control_cmd` | `AckermannControlCommand` | `control_mode_selector` → AWSIM / 変換ノード |
 | `/control/command/gear_cmd` | `GearCommand` | `control_mode_selector` → AWSIM / driver |

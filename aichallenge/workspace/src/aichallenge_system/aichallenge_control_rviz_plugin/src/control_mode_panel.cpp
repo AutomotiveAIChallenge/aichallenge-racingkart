@@ -19,12 +19,12 @@ namespace aichallenge_control_rviz_plugin
 
 ControlModePanel::ControlModePanel(QWidget * parent)
 : rviz_common::Panel(parent),
-  topic_name_("/awsim/control_mode_request_topic"),
+  topic_name_("/control/control_mode_selector/control_mode_request"),
   initial_pose_service_name_("/set_initial_pose"),
   topic_label_(new QLabel(this)),
   status_label_(new QLabel(this)),
-  send_button_(new QPushButton(tr("Auto Mode Start"), this)),
-  stop_button_(new QPushButton(tr("Auto Mode Stop"), this)),
+  send_button_(new QPushButton(tr("Autonomous"), this)),
+  stop_button_(new QPushButton(tr("Manual"), this)),
   initial_pose_button_(new QPushButton(tr("Initial Pose Set"), this))
 {
   topic_label_->setText(tr("Topic: %1").arg(QString::fromStdString(topic_name_)));
@@ -84,7 +84,7 @@ void ControlModePanel::onInitialize()
 void ControlModePanel::ensurePublisher()
 {
   if (!publisher_ && ros_node_) {
-    publisher_ = ros_node_->create_publisher<std_msgs::msg::Bool>(
+    publisher_ = ros_node_->create_publisher<autoware_auto_vehicle_msgs::msg::ControlModeReport>(
       topic_name_, rclcpp::QoS(1));
   }
 }
@@ -171,8 +171,9 @@ void ControlModePanel::publishControlMode(bool enable)
     return;
   }
 
-  std_msgs::msg::Bool msg;
-  msg.data = enable;
+  autoware_auto_vehicle_msgs::msg::ControlModeReport msg;
+  msg.stamp = ros_node_->now();
+  msg.mode = enable ? msg.AUTONOMOUS : msg.MANUAL;
   publisher_->publish(msg);
 }
 

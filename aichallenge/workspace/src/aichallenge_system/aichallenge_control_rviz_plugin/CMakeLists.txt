@@ -43,7 +43,7 @@ ament_target_dependencies(${PROJECT_NAME} PUBLIC
   rviz_common
   geometry_msgs
   rosidl_typesupport_introspection_cpp
-  std_msgs
+  autoware_auto_vehicle_msgs
   std_srvs
 )
 

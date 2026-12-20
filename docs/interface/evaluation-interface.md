@@ -30,7 +30,7 @@
 
 4. **`/admin/awsim/start`、`/admin/awsim/reset`、`/admin/awsim/state` の名前・型・値体系は変更しない。`awsim_state_manager` がトリガ条件を `waitstart,ready` で受け取り、一度だけ start を publish する挙動（`admin_start_once: true`）も固定。** 守らないとスタート/リセット信号が届かず評価を開始できなくなる。`make awsim-request-start` / `make awsim-request-reset` も機能しなくなる。
 
-5. **`/awsim/state` の名前・型・状態文字列（`spawned, grounded, ready, start, finish`）は変更しない。`/awsim/control_mode_request_topic` の名前・型も変更しない。** 守らないと録画/キャプチャ開始トリガが届かず成果物が空になる。`make autoware-request-control` も機能しなくなる。
+5. **`/awsim/state` の名前・型・状態文字列（`spawned, grounded, ready, start, finish`）は変更しない。** 録画開始のトリガに使う。
 
 6. **`autostart_orchestrator_node` は `/admin/awsim/start` に一切触れない。`awsim_state_manager_node` は `/awsim/state`（車両 FSM）を消費しない。** この境界を越えると、多車両ランで各 Domain の orchestrator が `/admin/awsim/start` を横取りまたは重複送出し、AWSIM の sync モード開始シーケンスが崩れる。単一車両でも AWSIM kill タイミングと録画停止タイミングが連鎖してデッドロックする。
 
@@ -76,8 +76,8 @@
 | トピック | 型 | 方向 | 値 / 意味 |
 |---|---|---|---|
 | `/awsim/state` | `std_msgs/String` | sub（AWSIM が publish） | 車両ごとの FSM 状態。既知の値: `spawned, grounded, ready, start, finish`。オーケストレータは `Grounded,Ready,Start` で録画/キャプチャを開始し、`Finish` で停止する（param: `vehicle_state_topic: /awsim/state`） |
-| `/awsim/control_mode_request_topic` | `std_msgs/Bool` | pub（複数 publisher → AWSIM） | `data=true` = AUTONOMOUS engage。publisher は `autostart_orchestrator`（自動）/ `make autoware-request-control`（手動一発）/ rviz プラグイン。なお `control_mode_adapter.py` は Autoware の**サービス** `/control/control_mode_request`（`autoware_auto_vehicle_msgs/srv/ControlModeCommand`）を受け、AUTONOMOUS→`Bool(true)` / MANUAL→`Bool(false)` に変換してこのトピックへ中継する |
-| `/control/control_mode_selector/control_mode` | `autoware_auto_vehicle_msgs/ControlModeReport` | pub（`control_mode_selector` が所有） | 参加者の運転モード。`MANUAL`(4) / `AUTONOMOUS_STEER_ONLY`(2) / `AUTONOMOUS`(1)。20 Hz で周期 publish し、stamp は現在時刻。`/vehicle/status/control_mode` と同じ型・同じ出し方なので、手動走行の回数と時間の集計に同じ処理を使える。`/awsim/control_mode_request_topic` が切り替えるのは AWSIM 自身の入力モードで、これとは別物。詳細は [../spec/control-mode-selector.md](../spec/control-mode-selector.md) |
+| `/control/control_mode_selector/control_mode_request` | `autoware_auto_vehicle_msgs/ControlModeReport` | pub | manual_controller、RViz、make autoware-request-control、adapter、強化学習環境から selector への切替要求 |
+| `/control/control_mode_selector/control_mode` | `autoware_auto_vehicle_msgs/ControlModeReport` | pub（`control_mode_selector` が所有） | 参加者の運転モード。`MANUAL`(4) / `AUTONOMOUS_STEER_ONLY`(2) / `AUTONOMOUS`(1)。20 Hz で周期 publish し、stamp は現在時刻。`/vehicle/status/control_mode` と同じ型・同じ出し方なので、手動走行の回数と時間の集計に同じ処理を使える。詳細は [../spec/control-mode-selector.md](../spec/control-mode-selector.md) |
 
 ---
 
@@ -92,7 +92,7 @@
 | 項目 | `awsim_state_manager_node`（Domain 0） | `autostart_orchestrator_node`（Domain N） |
 |---|---|---|
 | 起動場所 | `mode/awsim_state_manager.launch.xml` | `mode/awsim.launch.xml` |
-| 所有トピック（pub） | `/admin/awsim/start` | `/awsim/control_mode_request_topic` |
+| 所有トピック（pub） | `/admin/awsim/start` | なし |
 | 所有トピック（sub） | `/admin/awsim/state` | `/awsim/state` |
 | 固有責務 | AWSIM プロセス監視・kill・ライフサイクル管理 | 車両ごとの rosbag/キャプチャ開始/停止 FSM |
 | 禁止事項 | `/awsim/state` の消費 | `/admin/awsim/start` への pub/sub |

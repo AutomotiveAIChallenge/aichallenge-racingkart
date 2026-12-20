@@ -11,6 +11,7 @@
 
   <exec_depend>aichallenge_screen_recorder</exec_depend>
   <exec_depend>aichallenge_submit_launch</exec_depend>
+  <exec_depend>autoware_auto_vehicle_msgs</exec_depend>
   <exec_depend>control_mode_selector</exec_depend>
   <exec_depend>manual_controller</exec_depend>
   <exec_depend>rclpy</exec_depend>

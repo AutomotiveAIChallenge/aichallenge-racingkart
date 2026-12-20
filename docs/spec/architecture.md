@@ -241,7 +241,6 @@ eval イメージビルド時にこのディレクトリ全体が提出 tar.gz �
                  |
                  v
             [ready]       ← /set_initial_pose サービス呼び出し
-                 |        ← /awsim/control_mode_request_topic = true 送信
                  |        ← rosbag record 開始
                  v
             [start]       ← レース開始
@@ -271,10 +270,6 @@ eval イメージビルド時にこのディレクトリ全体が提出 tar.gz �
      |
      v
 [ready] 受信
-     |
-     v
-/awsim/control_mode_request_topic = true 送信
-（AUTONOMOUS モード engage）
      |
      v
 rosbag record 開始

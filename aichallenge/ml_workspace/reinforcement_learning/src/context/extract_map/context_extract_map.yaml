@@ -113,8 +113,8 @@ extract_map:
       acceleration: control_command_acceleration_mps2
       jerk: control_command_jerk_mps3
 
-  awsim_control_mode_request_topic:
-    data: awsim_control_mode
+  selector_mode_request:
+    mode: selector_requested_mode
 
   awsim_reset: awsim_reset
 

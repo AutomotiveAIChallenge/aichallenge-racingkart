@@ -12,7 +12,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp/executors/multi_threaded_executor.hpp>
 #include <rviz_common/panel.hpp>
-#include <std_msgs/msg/bool.hpp>
+#include <autoware_auto_vehicle_msgs/msg/control_mode_report.hpp>
 #include <std_srvs/srv/trigger.hpp>
 
 namespace aichallenge_control_rviz_plugin
@@ -41,7 +41,7 @@ private:
   void ensureInitialPoseServiceClient();
 
   rclcpp::Node::SharedPtr ros_node_;
-  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr publisher_;
+  rclcpp::Publisher<autoware_auto_vehicle_msgs::msg::ControlModeReport>::SharedPtr publisher_;
 
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr initial_pose_service_client_;
 

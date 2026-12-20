@@ -15,7 +15,6 @@ from pathlib import Path
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from std_msgs.msg import Bool
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
@@ -24,7 +23,6 @@ from std_srvs.srv import Trigger
 class _Counts:
     initial_pose: int = 0
     capture: int = 0
-    control_mode_msgs: int = 0
 
 
 class _Harness(Node):
@@ -36,9 +34,6 @@ class _Harness(Node):
         self._vehicle_state_topic = vehicle_state_topic
 
         self._pub_state = self.create_publisher(String, vehicle_state_topic, 10)
-        self._sub_control_mode = self.create_subscription(
-            Bool, "/awsim/control_mode_request_topic", self._on_control_mode, 10
-        )
 
         self._initial_pose_svc = self.create_service(Trigger, "/set_initial_pose", self._on_initial_pose)
         self._capture_svc = self.create_service(Trigger, "/debug/service/capture_screen", self._on_capture)
@@ -46,7 +41,6 @@ class _Harness(Node):
         self._evt_initial_pose_called = threading.Event()
         self._evt_capture_called_once = threading.Event()
         self._evt_capture_called_twice = threading.Event()
-        self._evt_control_mode_received = threading.Event()
 
     def _on_initial_pose(self, _req: Trigger.Request, resp: Trigger.Response) -> Trigger.Response:
         with self._counts_lock:
@@ -67,11 +61,6 @@ class _Harness(Node):
         resp.success = True
         resp.message = "ok"
         return resp
-
-    def _on_control_mode(self, _msg: Bool) -> None:
-        with self._counts_lock:
-            self.counts.control_mode_msgs += 1
-        self._evt_control_mode_received.set()
 
     def publish_state(self, state: str) -> None:
         msg = String()
@@ -95,6 +84,8 @@ def _run_orchestrator(
         "autostart_orchestrator_node.py",
         "--ros-args",
         "--params-file",
+        str(Path(__file__).resolve().parents[1] / "config/autostart_orchestrator.param.yaml"),
+        "--params-file",
         str(params_file),
     ]
 
@@ -105,6 +96,7 @@ def _run_orchestrator(
     return subprocess.Popen(
         cmd,
         env=env,
+        cwd=params_file.parent,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -156,9 +148,9 @@ def main() -> int:
                     f"    start_on_vehicle_state: \"{args.start_on}\"",
                     f"    stop_on_vehicle_state: \"{args.stop_on}\"",
                     "    enable_capture: true",
+                    "    enable_motion_analytics: false",
                     "    enable_rosbag: true",
                     "    call_initial_pose: true",
-                    "    request_control_mode: true",
                     "    exit_on_finish: true",
                     "",
                 ]
@@ -190,9 +182,6 @@ def main() -> int:
         if not harness._evt_initial_pose_called.wait(timeout=5.0):
             raise RuntimeError("initial pose service was not called")
 
-        if not harness._evt_control_mode_received.wait(timeout=5.0):
-            raise RuntimeError("control mode request topic was not observed")
-
         while not harness._evt_capture_called_once.is_set() and proc.poll() is None and not timed_out():
             if args.start_on:
                 harness.publish_state(args.start_on)
@@ -221,7 +210,7 @@ def main() -> int:
         log_path = out_dir / "rosbag_autostart.log"
         if not log_path.exists():
             raise RuntimeError(f"rosbag log was not created: {log_path}")
-        if "start-rosbag:" not in log_path.read_text(errors="replace"):
+        if "start-rosbag:" not in "".join(output_buf):
             raise RuntimeError("rosbag did not appear to start (missing marker in log)")
 
         with harness._counts_lock:
@@ -229,7 +218,6 @@ def main() -> int:
         print("PASS")
         print(f"  initial_pose_calls={counts.initial_pose}")
         print(f"  capture_calls={counts.capture}")
-        print(f"  control_mode_msgs={counts.control_mode_msgs}")
         print(f"  rosbag_log={log_path}")
         return 0
     except Exception as e:

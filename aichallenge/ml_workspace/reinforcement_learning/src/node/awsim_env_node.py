@@ -9,7 +9,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, DurabilityPo
 
 from autoware_auto_control_msgs.msg import AckermannControlCommand
 from autoware_auto_planning_msgs.msg import Trajectory
-from autoware_auto_vehicle_msgs.msg import GearReport, SteeringReport, VelocityReport
+from autoware_auto_vehicle_msgs.msg import ControlModeReport, GearReport, SteeringReport, VelocityReport
 from autoware_auto_mapping_msgs.msg import HADMapBin
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, TwistStamped, TwistWithCovarianceStamped, AccelWithCovarianceStamped
 from nav_msgs.msg import Odometry
@@ -18,7 +18,7 @@ from sensor_msgs.msg import Image, CameraInfo, NavSatFix, Imu, LaserScan
 from tf2_msgs.msg import TFMessage
 from tier4_debug_msgs.msg import BoolStamped, Float64Stamped, Float64MultiArrayStamped
 from visualization_msgs.msg import MarkerArray
-from std_msgs.msg import String, Float32MultiArray, Empty, Bool
+from std_msgs.msg import String, Float32MultiArray, Empty
 
 # /awsim/status (Float32MultiArray) のフィールド順
 # index | field          | 説明
@@ -81,7 +81,7 @@ TOPIC_TF = '/tf'
 TOPIC_TF_STATIC = '/tf_static'
 
 TOPIC_CONTROL_CMD = '/awsim/control_cmd'
-TOPIC_CONTROL_MODE = '/awsim/control_mode_request_topic'
+TOPIC_CONTROL_MODE = '/control/control_mode_selector/control_mode_request'
 TOPIC_RESET = '/awsim/reset'
 # 走行指令は運転モードセレクタの自動入力 auto へ出す。セレクタが車両へ転送する。
 TOPIC_ALT_CONTROL_CMD = '/control/control_mode_selector/auto/control_cmd'
@@ -170,7 +170,7 @@ class AWSIMEnvNode(Node):
         self.awsim_control_cmd: AckermannControlCommand = None
         self.control_command_control_cmd: AckermannControlCommand = None
         self.awsim_reset: Empty = None
-        self.awsim_control_mode_request_topic: Bool = None
+        self.selector_mode_request: ControlModeReport = None
         self.v2x_gnss_nav_sat_fix: NavSatFix = None
 
         # --- QoS設定 ---
@@ -439,7 +439,7 @@ class AWSIMEnvNode(Node):
             qos_reliable
         )
         self.create_subscription(
-            Bool,
+            ControlModeReport,
             TOPIC_CONTROL_MODE,
             self._awsim_control_mode_cb,
             qos_reliable
@@ -468,7 +468,7 @@ class AWSIMEnvNode(Node):
             qos_reliable
         )
         self.pub_control_mode = self.create_publisher(
-            Bool,
+            ControlModeReport,
             TOPIC_CONTROL_MODE,
             qos_reliable
         )
@@ -667,9 +667,9 @@ class AWSIMEnvNode(Node):
         """/awsim/reset を保持する。"""
         self.awsim_reset = msg
 
-    def _awsim_control_mode_cb(self, msg: Bool):
-        """/awsim/control_mode_request_topic を保持する。"""
-        self.awsim_control_mode_request_topic = msg
+    def _awsim_control_mode_cb(self, msg: ControlModeReport):
+        """selector の切替要求を保持する。"""
+        self.selector_mode_request = msg
 
     def _v2x_gnss_cb(self, msg: NavSatFix):
         """/v2x/gnss/nav_sat_fix を保持する。"""
@@ -718,8 +718,9 @@ class AWSIMEnvNode(Node):
         self.pub_reset.publish(Empty())
         self.get_logger().info("Published /awsim/reset")
         time.sleep(0.5)
-        self.pub_control_mode.publish(Bool(data=True))
-        self.get_logger().info("Published /awsim/control_mode_request_topic (Auto=True)")
+        self.pub_control_mode.publish(ControlModeReport(
+            stamp=self.get_clock().now().to_msg(), mode=ControlModeReport.AUTONOMOUS))
+        self.get_logger().info(f'Published {TOPIC_CONTROL_MODE} (AUTONOMOUS)')
 
     # ============================================================
     # Image conversion

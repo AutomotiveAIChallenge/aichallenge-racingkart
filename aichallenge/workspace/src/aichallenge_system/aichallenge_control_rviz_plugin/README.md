@@ -8,7 +8,7 @@ AI Challenge システム向けの RViz2 パネルプラグインです。
 
 ### パネル: `aichallenge_control_rviz_plugin/ControlModePanel`
 
-- `Auto Mode Start` / `Auto Mode Stop`: 自動運転モード開始/停止リクエストとして `std_msgs/Bool` を publish します
+- `Autonomous` / `Manual`: selector の自動・手動切替リクエストとして `autoware_auto_vehicle_msgs/ControlModeReport` を publish します
 - `Initial Pose Set`: GNSS の位置と trajectory の進行方向から `/initialpose` を publish します
 - 上記 `Initial Pose Set` は **ボタン操作**に加えて、下記 **サービス呼び出し**でも実行できます
 
@@ -65,7 +65,7 @@ AI Challenge システム向けの RViz2 パネルプラグインです。
 
 Provides buttons for:
 
-- `Auto Mode Start` / `Auto Mode Stop`: publish `std_msgs/Bool` to request autonomous control mode.
+- `Autonomous` / `Manual`: publish `autoware_auto_vehicle_msgs/ControlModeReport` to request autonomous or manual mode.
 - `Initial Pose Set`: publish `/initialpose` using GNSS position and trajectory heading.
   - Same behavior is also available via service: `/set_initial_pose` (`std_srvs/srv/Trigger`).
 

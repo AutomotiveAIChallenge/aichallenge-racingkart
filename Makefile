@@ -54,7 +54,7 @@ autoware-request-initialpose:
 	CMD="ros2 service call /set_initial_pose std_srvs/srv/Trigger '{}'" docker compose run --rm --no-deps autoware-command
 
 autoware-request-control:
-	CMD="ros2 topic pub -1 /awsim/control_mode_request_topic std_msgs/msg/Bool '{data: true}'" docker compose run --rm --no-deps autoware-command
+	CMD="ros2 topic pub -1 /control/control_mode_selector/control_mode_request autoware_auto_vehicle_msgs/msg/ControlModeReport '{mode: 1}'" docker compose run --rm --no-deps autoware-command
 
 # awsim admin service use ROS_DOMAIN_ID 0
 awsim-request-start:
