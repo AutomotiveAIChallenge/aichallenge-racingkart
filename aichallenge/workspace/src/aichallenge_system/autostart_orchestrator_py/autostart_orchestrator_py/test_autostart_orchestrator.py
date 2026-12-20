@@ -115,7 +115,7 @@ def main() -> int:
     timeout_sec = max(5, int(args.timeout_sec))
     output_dir = (args.output_dir or "").strip()
     if output_dir:
-        out_dir = Path(output_dir)
+        out_dir = Path(output_dir).resolve()
     else:
         out_dir = Path("/tmp") / f"autostart_orchestrator_smoketest_{os.getpid()}"
 
