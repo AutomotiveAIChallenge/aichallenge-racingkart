@@ -7,10 +7,11 @@ export ROS_DOMAIN_ID=0
 # shellcheck disable=SC1091
 source /autoware/install/setup.bash
 export PYTHONPATH="/aichallenge/simulator_scripts/web${PYTHONPATH:+:${PYTHONPATH}}"
-# Besides localhost, accept the competition site's Simulator page (served from the site or its awsim. host).
+# Besides localhost, accept the competition site's Simulator page (served from the site or its awsim. host; production and dev).
 exec python3 -u -m aic_awsim.cli web-bridge \
     --allow-origin https://aichallenge-board.jsae.or.jp \
     --allow-origin https://awsim.aichallenge-board.jsae.or.jp \
+    --allow-origin https://awsim.dev.aichallenge-board.jsae.or.jp \
     -- \
     --venue citycircuit \
     --start-mode count \
