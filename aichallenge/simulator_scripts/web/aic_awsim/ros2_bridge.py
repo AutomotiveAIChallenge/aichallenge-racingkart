@@ -305,6 +305,7 @@ class _Car:
                 self.log.info("waiting for AWSIM vehicle %d: %s" % (self.vehicle_id, error), throttle_duration_sec=10.0)
             self.vehicle.close()
             self.position = None
+            self.gnss_since = None  # a reconnected page must stream GNSS again before Ready
             self.anchor = None
             self.v2x_sent = {}
             with self.clock_lock:
