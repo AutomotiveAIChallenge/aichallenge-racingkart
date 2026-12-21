@@ -84,8 +84,8 @@ rosbag:
 dev: SIM_MODE := dev
 dev: simulator autoware-simulator
 
-# web: AWSIM runs in the browser (aic-next Simulator page); the simulator container runs only its relay
-# (aichallenge/simulator/AWSIM-web, ws://127.0.0.1:50050) and Autoware drives it as in make dev.
+# web: AWSIM runs in the browser (Simulator page of the competition site); the simulator container runs only its relay
+# (aichallenge/simulator_scripts/web/aic_awsim, ws://127.0.0.1:50050) and Autoware drives it as in make dev.
 web: SIM_MODE := web
 web: simulator autoware-simulator
 	@echo "Open the Simulator page and start it (relay: ws://127.0.0.1:50050). To stop: make down"

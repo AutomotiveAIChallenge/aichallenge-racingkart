@@ -1,17 +1,11 @@
 #!/bin/bash
-# Browser AWSIM (aic-next Simulator page): instead of the native player, run AWSIM's web relay. It hands the
-# page dev.sh's race on ws://127.0.0.1:50050 and bridges it to ROS 2 for autoware-simulator.
-# aic-next's scripts/sync-awsim.sh places the relay (AWSIM tools/aic_awsim/src) in simulator/AWSIM-web/src.
+# Browser AWSIM (Simulator page of the competition site): instead of the native player, run AWSIM's web relay
+# (web/aic_awsim). It hands the page dev.sh's race on ws://127.0.0.1:50050 and bridges it to ROS 2 for autoware-simulator.
 
-RELAY_SRC=/aichallenge/simulator/AWSIM-web/src
+RELAY_SRC=/aichallenge/simulator_scripts/web
 export ROS_DOMAIN_ID=0
-# Hosted Simulator pages the relay accepts besides localhost (comma-separated).
-export AIC_AWSIM_ALLOW_ORIGINS="${AIC_AWSIM_ALLOW_ORIGINS:-https://aichallenge-board.jsae.or.jp,https://dev.aichallenge-board.jsae.or.jp}"
-
-if [[ ! -f ${RELAY_SRC}/aic_awsim/web_bridge.py ]]; then
-    echo "[ERROR] ${RELAY_SRC}/aic_awsim not found; place the relay with aic-next's scripts/sync-awsim.sh" >&2
-    exit 1
-fi
+# Hosted Simulator pages the relay accepts besides localhost (comma-separated); set it empty for localhost only.
+export AIC_AWSIM_ALLOW_ORIGINS="${AIC_AWSIM_ALLOW_ORIGINS-https://aichallenge-board.jsae.or.jp}"
 
 # shellcheck disable=SC1091
 source /autoware/install/setup.bash
