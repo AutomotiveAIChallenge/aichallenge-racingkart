@@ -1,7 +1,6 @@
 """Command line tools for the AWSIM Agent API."""
 import argparse
 import json
-import os
 import time
 
 from .client import AdminClient
@@ -41,10 +40,9 @@ def main(argv=None):
     bridge.add_argument("--steer-source", choices=("ackermann", "actuation"), default="ackermann")
     web_bridge = sub.add_parser("web-bridge", help="relay a browser AWSIM and bridge all its vehicles to ROS 2")
     web_bridge.add_argument("--relay-port", type=int, default=50050)
-    web_bridge.add_argument("--allow-origin", action="append", metavar="ORIGIN",
-                            default=[o.strip() for o in os.environ.get("AIC_AWSIM_ALLOW_ORIGINS", "").split(",") if o.strip()],
+    web_bridge.add_argument("--allow-origin", action="append", metavar="ORIGIN", default=[],
                             help="also accept a page hosted at ORIGIN, e.g. https://dev.aichallenge-board.jsae.or.jp "
-                                 "(repeatable; default from AIC_AWSIM_ALLOW_ORIGINS, comma-separated)")
+                                 "(repeatable)")
     web_bridge.add_argument("awsim_args", nargs=argparse.REMAINDER, help="AWSIM arguments for the browser after --")
     args = parser.parse_args(argv)
     if args.command == "ros2-bridge":
