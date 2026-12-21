@@ -21,7 +21,7 @@ make eval → run_evaluation.bash → evaluation.launch.xml
 - Makefile は `*.sh` を wildcard で拾って `make simulator-<mode>` を自動生成する。
   `dev2..dev4` / `gate1..gate3` のエイリアスも `SIM_MODES` に追加してあり、
   `make simulator-dev2` / `make simulator-gate1` のように使える（AWSIM のみ起動）。
-- `make dev` / `make gate1..gate3` / `make e2e` は AWSIM に加えて Autoware も起動する複合ターゲット。
+- `make dev` / `make web` / `make gate1..gate3` / `make e2e` は AWSIM に加えて Autoware も起動する複合ターゲット。
   `make e2e` が起動するのは `e2e` モード（`e2e-final` は `make simulator-e2e-final`）。
   `make dev2..dev4` は N 台分の autoware を別 compose プロジェクト（ROS_DOMAIN_ID=1..N）で起動する。
 
@@ -31,6 +31,7 @@ make eval → run_evaluation.bash → evaluation.launch.xml
 |---|---|---|---|
 | `eval.sh` | 評価 | - | 1台 / 6 laps / 600s / count開始 / handicap・wall-recovery・ranking off |
 | `dev.sh` | 開発 / S2R 練習 | 車両数 N（既定 1） | unlimited laps・timeout / count開始 / handicap・wall-recovery・ranking off / camera・lidar off |
+| `web.sh` | ブラウザ版 AWSIM（aic-next Simulator ページ） | - | `dev.sh` と同じレース（1台）。AWSIM の代わりに中継（`simulator/AWSIM-web`、`ws://127.0.0.1:50050`）を起動し、`make web` で Autoware も起動。ホストしたページの Origin は `AIC_AWSIM_ALLOW_ORIGINS`（既定 dev サイト） |
 | `parallel.sh` | 複数台レース | - | 3台 / 6 laps / 600s / sync開始 / handicap・ranking・start-random off / wall-recovery off |
 | `e2e.sh` | E2E 練習兼提出参考 | - | 1台 + NPC 2体 / 6 laps / timeout 実質なし / count開始（0秒） / start-random on / handicap・ranking off / camera・lidar cpu |
 | `e2e-final.sh` | E2E 決勝 | - | 4台 / 6 laps / 420s / sync開始 / handicap・ranking on / camera・lidar cpu / sound on |

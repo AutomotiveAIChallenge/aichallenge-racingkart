@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 .PHONY: autoware-build autoware-vehicle autoware-simulator autoware-request-initialpose autoware-request-control  awsim-request-start awsim-request-reset autoware-driver-zenoh autoware-driver-zenoh-rosbag setup-vehicle \
 	workspace-clean \
-	simulator dev dev2 dev3 dev4 driver zenoh rosbag download submission-extract rviz2 down down_all ps autoware-attach autoware-bash eval e2e vehicle-tui vehicle-tui-staff workspace
+	simulator dev dev2 dev3 dev4 web driver zenoh rosbag download submission-extract rviz2 down down_all ps autoware-attach autoware-bash eval e2e vehicle-tui vehicle-tui-staff workspace
 
 # Used by docker-compose.yml for build/eval artifact ownership.
 HOST_UID ?= $(shell id -u)
@@ -83,6 +83,12 @@ rosbag:
 
 dev: SIM_MODE := dev
 dev: simulator autoware-simulator
+
+# web: AWSIM runs in the browser (aic-next Simulator page); the simulator container runs only its relay
+# (aichallenge/simulator/AWSIM-web, ws://127.0.0.1:50050) and Autoware drives it as in make dev.
+web: SIM_MODE := web
+web: simulator autoware-simulator
+	@echo "Open the Simulator page and start it (relay: ws://127.0.0.1:50050). To stop: make down"
 
 # dev<N>: N台並列（autoware を compose -p 1..N / ROS_DOMAIN_ID=1..N で起動）
 $(addprefix dev,$(DEV_NS)): dev%:
