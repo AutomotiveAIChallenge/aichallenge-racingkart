@@ -80,7 +80,7 @@ class _Car:
         self.vehicle = VehicleClient(bridge.host, bridge.base_port, vehicle_id)
         self.domain = _Domain(domain_id, "awsim_web_bridge_%s" % self.name)
         self.log = self.domain.node.get_logger()
-        self.command_id = 0
+        self.command_id = 0  # never reset: a command sent while reconnecting would make AWSIM reject the lower ids after it
         self.heading_rate = 0.0
         self.clock = -1.0
         self.clock_lock = threading.Lock()
@@ -263,7 +263,6 @@ class _Car:
 
     def _session(self):
         hello = self.vehicle.connect(client_name="ros2-bridge")
-        self.command_id = 0
         gnss = next(s for s in hello["sensors"] if s["name"] == "gnss")
         self.grid = gnss.get("mgrs_grid")
         if not self.grid:

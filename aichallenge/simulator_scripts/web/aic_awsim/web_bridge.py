@@ -1,5 +1,6 @@
 """Stand in for AWSIM.x86_64 when AWSIM runs in a browser: relay its Agent API and republish it as ROS 2."""
 import asyncio
+import os
 import signal
 import threading
 
@@ -21,6 +22,14 @@ def _interrupt(signum, frame):
     raise KeyboardInterrupt
 
 
+def _serve(relay, port):
+    try:
+        asyncio.run(relay.serve_forever("127.0.0.1", port))
+    except OSError as error:  # e.g. the port is in use: without the relay the page can never connect
+        print("[web-bridge] cannot serve the relay on 127.0.0.1:%d: %s" % (port, error), flush=True)
+        os._exit(1)  # this is not the main thread
+
+
 def run(awsim_args, relay_port=50050, base_port=50051, allow_origins=()):
     signal.signal(signal.SIGTERM, _interrupt)  # docker stop; this runs as the container's main process
     vehicles = max(1, min(4, int(_value(awsim_args, "--vehicles", "1"))))
@@ -28,7 +37,7 @@ def run(awsim_args, relay_port=50050, base_port=50051, allow_origins=()):
     steer_source = "actuation" if _value(awsim_args, "--steer-source", "ackermann") == "actuation" else "ackermann"
     relay = WebRelay(None, base_port, list(awsim_args) + ["--ros2", "off", "--agent-api", "on", "--agent-api-port", str(base_port)],
                      allow_origins)
-    threading.Thread(target=asyncio.run, args=(relay.serve_forever("127.0.0.1", relay_port),), daemon=True).start()
+    threading.Thread(target=_serve, args=(relay, relay_port), daemon=True).start()
     print("[web-bridge] relay ws://127.0.0.1:%d for %d vehicle(s); open the page with ?agent-api-relay=ws://127.0.0.1:%d"
           % (relay_port, vehicles, relay_port), flush=True)
     if relay.allow_origins:
