@@ -11,6 +11,7 @@ export PYTHONPATH="/aichallenge/simulator_scripts/web${PYTHONPATH:+:${PYTHONPATH
 exec python3 -u -m aic_awsim.cli web-bridge \
     --allow-origin https://aichallenge-board.jsae.or.jp \
     --allow-origin https://awsim.aichallenge-board.jsae.or.jp \
+    --allow-origin https://dev.aichallenge-board.jsae.or.jp \
     --allow-origin https://awsim.dev.aichallenge-board.jsae.or.jp \
     -- \
     --venue citycircuit \
