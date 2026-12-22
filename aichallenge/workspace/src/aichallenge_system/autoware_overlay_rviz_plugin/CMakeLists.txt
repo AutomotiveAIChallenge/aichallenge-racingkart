@@ -12,6 +12,7 @@ set(headers_to_moc
 set(headers_to_not_moc
   include/steering_wheel_display.hpp
   include/gear_display.hpp
+  include/control_mode_display.hpp
   include/speed_display.hpp
   include/turn_signals_display.hpp
   include/traffic_display.hpp
@@ -28,6 +29,7 @@ set(display_source_files
   src/signal_display.cpp
   src/steering_wheel_display.cpp
   src/gear_display.cpp
+  src/control_mode_display.cpp
   src/speed_display.cpp
   src/turn_signals_display.cpp
   src/traffic_display.cpp

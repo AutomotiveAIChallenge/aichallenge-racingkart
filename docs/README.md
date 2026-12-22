@@ -14,12 +14,14 @@
 
 - `host-uid-containers.md` — 全 dev サービスをホスト UID/GID で実行する設計（rocker 相当を docker compose の `user:` / `HOME=/tmp` / `group_add` で再現）。実装状況・差異（sound.yml は simulator のみ、group_add は数値 GID）も記載。
 - `architecture.md` — リポジトリ構成 / Compose トポロジ / ドメイン・Launch 階層 / 評価フローのテキスト図。
+- `control-mode-selector.md` — 手動走行と自動走行を走行中に切り替える仕組み（運転モードセレクタ `control_mode_selector` と手動コントローラ `manual_controller`）。トピック、運転モード、joy とキーボードの操作、実車と sim の違い、制限事項。
 - `compose-overlays.md` — `.env` の `COMPOSE_FILE` で GPU / サウンド を切り替えるオーバーレイ設計（複数 compose ファイル構成の正）。
 - `docker-audio.md` — Linux（PipeWire / Pulse）で `simulator` コンテナからホストへ音声を出すための前提と手順。
 - `how-to-setup.md` — 環境構築（Ubuntu 22.04 想定）。`setup.bash` による対話一括セットアップから起動確認まで。
 - `introduction.md` — 初学者向け `make dev` / `make eval` 入門。ホストでコマンドを実行し docker compose で AWSIM と Autoware を動かす全体像。
 - `log-design.md` — `/output` 配下へログを集約する設計（compose / `run_evaluation.bash` の出力レイアウト）。
 - `makefile-target-naming.md` — Makefile ターゲットの `<service>-<command>` 命名ガイドライン。
+- `mpc-controller.md` — `multi_purpose_mpc_ros` の内部設計（C++ 版と Python 版の構成・処理の流れ・QP の定式化・各モジュールの責務・config・テスト・既知の問題）。
 - `mpc-integration.md` — `multi_purpose_mpc_ros` のインテグレーション設計。
 - `vehicle-tui.md` — 車両 PC 上の操作を運営 TUI（preflight・driver / zenoh の起動と確認）と参加者 TUI（map / IMU 更新・Autoware の起動と確認・停止）に分ける設計。順序の提示と状態の実測を担い、既存の `make` / `setup_check.sh` は再実装しない。
 

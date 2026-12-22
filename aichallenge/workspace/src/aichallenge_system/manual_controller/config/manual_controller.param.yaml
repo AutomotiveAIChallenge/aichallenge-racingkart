@@ -1,0 +1,47 @@
+/**:
+  ros__parameters:
+    # Period of the command [Hz], the same as the control loop of the vehicle driver.
+    publish_rate: 20.0
+
+    # Steering: tire angle [rad] at the steering ratio 1.0 (40 deg, the range of the vehicle
+    # driver), and the limit of the ratio in manual driving.
+    steer_angle_range: 0.6981317
+    max_steer_ratio: 0.9
+
+    # When the joystick messages stop arriving (the link to the computer of the participant is
+    # lost): after joy_lost_coast_timeout_sec the accelerator is released and the steering and the
+    # brake keep their last value; after joy_lost_brake_timeout_sec the stop command (full brake)
+    # is output. A new message ends both immediately. joy_lost_brake_timeout_sec is provisional: it
+    # is the joystick timeout of the vehicle driver (joy_delay_threshold).
+    joy_lost_coast_timeout_sec: 2.0
+    joy_lost_brake_timeout_sec: 600.0
+
+    # Indices of sensor_msgs/Joy and the values of the trigger axes. The defaults are the Logitech
+    # Gamepad F310 layout used by the vehicle driver. Change them to use another gamepad.
+    joy:
+      steer_axis: 0               # left stick, horizontal
+      accel_axis: 5               # right trigger
+      brake_axis: 2               # left trigger
+      gear_neutral_axis: 6        # D-pad horizontal: +1 NEUTRAL
+      gear_drive_reverse_axis: 7  # D-pad vertical: +1 DRIVE, -1 REVERSE
+      manual_button: 0            # A
+      steer_only_button: 2        # X
+      autonomous_button: 3        # Y
+      # Values of accel_axis and brake_axis when the trigger is released and when it is fully
+      # pressed. The values between them are converted linearly to the pedal ratio 0 to 1. They
+      # must differ.
+      trigger_released_value: 1.0
+      trigger_pressed_value: -1.0
+
+    # Pedal ratio -> acceleration [m/s^2], interpolated linearly. These are the points of
+    # accel_map.csv and brake_map.csv of aichallenge_submit_launch, so that
+    # raw_vehicle_cmd_converter gets the pedal ratios back on the vehicle. Update them by hand when
+    # the maps are changed.
+    accel:
+      ratios: [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+      accelerations: [-0.50, -0.45, -0.08, 0.32, 0.55, 0.60]
+    brake:
+      ratios: [0.0, 0.1, 0.2, 0.4, 0.5, 0.6, 0.8, 1.0]
+      accelerations: [-0.5, -0.6, -0.7, -1.2, -2.2, -2.5, -13.3, -34.0]
+    # The brake has priority over the accelerator when its ratio is above this value.
+    brake_priority_threshold: 0.01

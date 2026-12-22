@@ -17,6 +17,7 @@
 
     <remap from="input/kinematics" to="/localization/kinematic_state"/>
     <remap from="input/trajectory" to="/planning/scenario_planning/trajectory"/>
-    <remap from="output/control_cmd" to="/control/command/control_cmd"/>
+    <!-- The command goes to the control mode selector, which forwards it to the vehicle. -->
+    <remap from="output/control_cmd" to="/control/control_mode_selector/auto/control_cmd"/>
   </node>
 </launch>

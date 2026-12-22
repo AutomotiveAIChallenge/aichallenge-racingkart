@@ -13,4 +13,5 @@ ros-humble-nmea-msgs
 ros-humble-rtcm-msgs
 zstd
 python3-tomli
+python3-skimage
 qt5ct

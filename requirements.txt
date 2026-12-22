@@ -7,6 +7,7 @@ torchaudio==2.3.1
 
 
 cvxpy
+osqp>=1.0       # multi_purpose_mpc_ros の Python 版が osqp 1.x の API（osqp.SolverStatus）を使います
 numpy==1.26.4   # 'numpy<2' の条件を満たしています
 matplotlib
 scipy

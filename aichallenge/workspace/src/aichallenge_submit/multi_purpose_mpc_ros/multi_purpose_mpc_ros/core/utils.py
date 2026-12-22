@@ -1,27 +1,29 @@
-from typing import List, Tuple
-import pandas as pd
+import numpy as np
+import osqp
 
-def format_time(seconds):
-    minutes = int(seconds // 60)
-    remaining_seconds = seconds % 60
-    return f"{minutes:02}:{remaining_seconds:06.3f}"
+# Statuses for which OSQP has no primal solution.
+_INFEASIBLE_STATUSES = {
+    osqp.SolverStatus.OSQP_PRIMAL_INFEASIBLE,
+    osqp.SolverStatus.OSQP_PRIMAL_INFEASIBLE_INACCURATE,
+    osqp.SolverStatus.OSQP_DUAL_INFEASIBLE,
+    osqp.SolverStatus.OSQP_DUAL_INFEASIBLE_INACCURATE,
+}
 
-def m_per_sec_to_kmh(m_per_sec: float) -> float:
-    return m_per_sec * 3.6
 
 def kmh_to_m_per_sec(kmh: float) -> float:
     return kmh / 3.6
 
-def load_waypoints(csv_file_path: str) -> Tuple[List[float], List[float]]:
-    df = pd.read_csv(csv_file_path)
-    wp_x = df['wp_x'].tolist()
-    wp_y = df['wp_y'].tolist()
-    return wp_x, wp_y
 
-def load_ref_path(csv_file_path: str):
-    df = pd.read_csv(csv_file_path)
-    x = df['x_m'].tolist()
-    y = df['y_m'].tolist()
-    psi = df['psi_rad'].tolist()
-    kappa = df['kappa_radpm'].tolist()
-    return x, y, psi, kappa
+def solve_osqp(problem: osqp.OSQP) -> np.ndarray:
+    """Solve the problem and return the primal solution x, filled with None if infeasible.
+
+    OSQP fills x with OSQP_NAN when there is no solution, but OSQP_NAN is defined as
+    ((OSQPFloat)0x7fc00000UL), which is 2143289344.0 rather than NaN
+    (https://github.com/osqp/osqp/issues/242). osqp 0.6 hid it by returning None for each
+    element for the infeasible statuses, while osqp 1.x returns x as it is. The callers
+    detect a failure by the None elements, so keep that convention here.
+    """
+    result = problem.solve()
+    if result.info.status_val in _INFEASIBLE_STATUSES:
+        return np.full(len(result.x), None)
+    return result.x

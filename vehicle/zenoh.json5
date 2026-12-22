@@ -54,6 +54,7 @@
       ////               or is not specified at all, it means that ALL such interface are allowed.
       allow: {
         publishers: [
+          "/control/control_mode_selector/control_mode",
           "/control/command/control_cmd",
           "/localization/kinematic_state",
           "/planning/scenario_planning/trajectory",
@@ -66,7 +67,7 @@
         ],
         subscribers: [
           "/racing_kart/sd/joy",
-          "/racing_kart/so/joy",
+          "/control/manual_controller/joy",
           "/initialpose"
         ],
         service_servers: [],
@@ -104,6 +105,7 @@
       ////                   to create a bigger batch of messages. This usually has a positive impact on latency for the topic
       ////                   but a negative impact on the general throughput, as more overhead is used for those topics.
       pub_priorities: [
+          "/control/control_mode_selector/control_mode=7",
           "/control/command/control_cmd=7",
           "/localization/kinematic_state=5",
           "/planning/scenario_planning/trajectory=7",

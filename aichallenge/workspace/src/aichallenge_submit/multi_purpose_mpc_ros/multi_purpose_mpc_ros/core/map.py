@@ -1,15 +1,10 @@
 import numpy as np
 from os import path
 import yaml
-import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
 from PIL import Image
 from skimage.morphology import remove_small_holes
 from skimage.draw import line_aa
-import matplotlib.patches as plt_patches
-
-# Colors
-OBSTACLE = '#2E4053'
 
 
 ############
@@ -27,16 +22,6 @@ class Obstacle:
         self.cx = cx
         self.cy = cy
         self.radius = radius
-
-    def show(self, ax):
-        """
-        Display obstacle on the provided axis.
-        :param ax: Matplotlib axis object to plot on
-        """
-        # Draw circle
-        circle = plt_patches.Circle(xy=(self.cx, self.cy), radius=self.radius,
-                                    color=OBSTACLE, zorder=20)
-        ax.add_patch(circle)
 
 
 #######
@@ -179,10 +164,3 @@ class Map:
             path_x, path_y, _ = line_aa(sx[0], sx[1], gx[0], gx[1])
             for x, y in zip(path_x, path_y):
                 self.data[y, x] = 0
-
-
-if __name__ == '__main__':
-    map = Map('maps/real_map.png')
-    # map = Map('maps/sim_map.png')
-    plt.imshow(np.flipud(map.data), cmap='gray')
-    plt.show()

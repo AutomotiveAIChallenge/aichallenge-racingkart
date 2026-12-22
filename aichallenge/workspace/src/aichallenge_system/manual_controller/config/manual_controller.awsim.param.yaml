@@ -1,0 +1,14 @@
+/**:
+  ros__parameters:
+    # Values for the simulation (AWSIM), loaded after manual_controller.param.yaml to replace the
+    # accelerator and brake tables. In the simulation nothing converts the acceleration back to
+    # the pedal ratio: AWSIM applies it as it is. So the released pedals are 0.0 (coasting; AWSIM
+    # adds the rolling resistance itself), and the fully pressed accelerator and brake are the
+    # limits of the acceleration command of the reference MPC controller (mpc.a_max and mpc.a_min
+    # of config.yaml of multi_purpose_mpc_ros). Update them by hand when those limits are changed.
+    accel:
+      ratios: [0.0, 1.0]
+      accelerations: [0.0, 0.7]
+    brake:
+      ratios: [0.0, 1.0]
+      accelerations: [0.0, -1.6]

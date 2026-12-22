@@ -1,0 +1,7 @@
+/**:
+  ros__parameters:
+    # Period of the joystick message [Hz], the same as joy_node.
+    publish_rate: 20.0
+    # Input device of keyboard_to_joy_node (/dev/input/event*). Empty: every device under
+    # /dev/input that has all the keys that are read. Not used by keyboard_x11_to_joy_node.
+    device_path: ""
