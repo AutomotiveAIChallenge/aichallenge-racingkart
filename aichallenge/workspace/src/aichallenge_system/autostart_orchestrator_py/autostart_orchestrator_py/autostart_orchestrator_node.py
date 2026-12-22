@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 import rclpy
+from autoware_auto_vehicle_msgs.msg import ControlModeReport
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
@@ -53,6 +54,10 @@ class AutostartOrchestrator(Node):
         _STATE_FINISHED,
         _STATE_ERROR,
     )
+
+    # The first GNSS fix may arrive after the start state, and /set_initial_pose fails until then.
+    _INITIAL_POSE_RETRY_SEC = 10.0
+    _CONTROL_MODE_RETRY_SEC = 10.0
 
     _ANSI_BLUE = "\033[34m"
     _ANSI_BOLD = "\033[1m"
@@ -134,6 +139,11 @@ class AutostartOrchestrator(Node):
         )
         self._pub_control_mode = self.create_publisher(
             Bool, str(self.get_parameter("control_mode_request_topic").value), 1
+        )
+
+        self._last_control_mode: Optional[int] = None
+        self._sub_control_mode = self.create_subscription(
+            ControlModeReport, "/vehicle/status/control_mode", self._on_control_mode, 1, callback_group=cbg
         )
 
         self._capture_started = False
@@ -412,6 +422,11 @@ class AutostartOrchestrator(Node):
             self._last_vehicle_state = state
             self._cond.notify_all()
 
+    def _on_control_mode(self, msg: ControlModeReport) -> None:
+        with self._cond:
+            self._last_control_mode = msg.mode
+            self._cond.notify_all()
+
     @staticmethod
     def _normalize_state(raw: Optional[str]) -> str:
         return "".join(ch for ch in (raw or "").strip().lower() if ch.isalnum())
@@ -485,7 +500,7 @@ class AutostartOrchestrator(Node):
             deadline = None if timeout_arg is None else time.monotonic() + timeout_arg
             if self._wait_for_service(self._cli_initial_pose, timeout_sec=timeout_arg):
                 remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-                ok, msg = self._call_trigger(self._cli_initial_pose, timeout_sec=remaining)
+                ok, msg = self._call_initial_pose(remaining)
                 if ok:
                     self.get_logger().info(f"initial pose: success={ok} msg={msg}")
                 else:
@@ -504,11 +519,10 @@ class AutostartOrchestrator(Node):
                 self._STATE_REQUEST_CONTROL_MODE,
                 f"requesting control mode on {self.get_parameter('control_mode_request_topic').value}",
             )
-            ok, msg = self._publish_control_mode()
-            if ok:
-                self.get_logger().info(f"control mode request: success={ok} msg={msg}")
-            else:
-                self.get_logger().warn(f"skip control mode request: {msg}")
+            started = self._state_matches(self._last_vehicle_state, ["Start"])
+            self._request_autonomous()
+            if not started:
+                threading.Thread(target=self._request_autonomous_after_start, daemon=True).start()
 
         self._set_workflow_state(self._STATE_REQUEST_CONTROL_MODE, "initialization done")
 
@@ -543,6 +557,37 @@ class AutostartOrchestrator(Node):
                 pass
             return (False, f"timeout ({timeout_sec}s)")
         return result
+
+    def _call_initial_pose(self, timeout_sec: Optional[float]) -> tuple[bool, str]:
+        """Call the service until it succeeds, for at most _INITIAL_POSE_RETRY_SEC after a failure."""
+        t0 = time.monotonic()
+        while True:
+            remaining = None if timeout_sec is None else max(0.0, t0 + timeout_sec - time.monotonic())
+            ok, msg = self._call_trigger(self._cli_initial_pose, timeout_sec=remaining)
+            if ok or not rclpy.ok() or time.monotonic() - t0 >= self._INITIAL_POSE_RETRY_SEC:
+                return ok, msg
+            time.sleep(0.5)
+
+    def _request_autonomous(self) -> None:
+        """Repeat the request until the vehicle reports AUTONOMOUS: a single message can get lost."""
+        deadline = time.monotonic() + self._CONTROL_MODE_RETRY_SEC
+        with self._cond:
+            self._last_control_mode = None  # only a report received from now on counts
+        while rclpy.ok() and time.monotonic() < deadline:
+            _, msg = self._publish_control_mode()
+            with self._cond:
+                if self._cond.wait_for(
+                    lambda: self._last_control_mode == ControlModeReport.AUTONOMOUS, timeout=0.5
+                ):
+                    self.get_logger().info(f"control mode request: success=True msg={msg}")
+                    return
+        self.get_logger().warn("control mode request: the vehicle did not report AUTONOMOUS")
+
+    def _request_autonomous_after_start(self) -> None:
+        """At the race start AWSIM restores the mode from before the start lock, undoing an earlier request."""
+        if self._wait_for_vehicle_state("Start")[0]:
+            time.sleep(1.0)  # until the restored mode is applied
+            self._request_autonomous()
 
     def _publish_control_mode(self) -> tuple[bool, str]:
         p = self.get_parameter

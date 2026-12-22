@@ -22,15 +22,20 @@ Autostart オーケストレータは、車両状態を起点にデータ収集�
 - `vehicle_state_topic`（default: `/awsim/state`）`std_msgs/String`
   - 値: `Spawned`, `Grounded`, `Ready`, `Start`, `Finish`
 
+- `/vehicle/status/control_mode` `autoware_auto_vehicle_msgs/ControlModeReport`
+  - 自動への切替要求が車両に届いたことの確認に使う
+
 ## サービス呼び出し
 
 - `initial_pose_service`（default: `/set_initial_pose`）: `std_srvs/srv/Trigger`
+  - 失敗したら（GNSS 未受信など）最大 10 秒呼び直す
 - `capture_service`（default: `/debug/service/capture_screen`）: `std_srvs/srv/Trigger`
 
 ## publish
 
 - `control_mode_request_topic`（default: `/awsim/control_mode_request_topic`）へ `std_msgs/Bool(True)`
-  - `request_control_mode=true` のときに送信
+  - `request_control_mode=true` のときに、車両が `AUTONOMOUS` を報告するまで繰り返し送信（最大 10 秒）
+  - レース開始前に送信した場合は、`Start` のあとにもう一度行う。AWSIM がスタート時に、待機に入る前の操作モードへ戻すため
 
 ## ローカル処理
 
