@@ -124,7 +124,7 @@ docker compose -f ../docker-compose.yml ps
 
 #### Dockerイメージ確認
 **期待する結果:**
-- ✅ `Racing kart interface image: ghcr.io/tier4/racing_kart_interface:latest-experiment (2025-08-25 10:30:45 +0900 JST)`
+- ✅ `Racing kart interface image: ghcr.io/automotiveaichallenge/racing_kart_interface:latest (2025-08-25 10:30:45 +0900 JST)`
 - ✅ `Aichallenge dev image: aichallenge-2025-dev-t4tanaka:latest (2025-08-24 15:22:11 +0900 JST)`
 
 #### 環境変数
@@ -335,7 +335,7 @@ Time: 2025年  8月 25日 月曜日 22:54:19 JST
 ----------------------------------------
 ✅ Docker command available
 ✅ Docker daemon is running
-✅ Racing kart interface image: ghcr.io/tier4/racing_kart_interface:latest-experiment (2025-08-25 10:30:45 +0900 JST)
+✅ Racing kart interface image: ghcr.io/automotiveaichallenge/racing_kart_interface:latest (2025-08-25 10:30:45 +0900 JST)
 ✅ Aichallenge dev image: aichallenge-2025-dev:latest (2025-08-24 15:22:11 +0900 JST)
 ✅ XAUTHORITY is set: /home/user/.Xauthority
 

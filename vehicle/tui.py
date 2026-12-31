@@ -206,7 +206,7 @@ def driver_image(repo_root: Path):
 def driver_image_date(repo_root: Path, image=None):
     """driver イメージの作成日 (YYYY-MM-DD)。無ければ None。
 
-    タグではなくイメージの作成日を見る: latest-experiment は動かないタグなので、
+    タグではなくイメージの作成日を見る: latest は同じ名前のまま中身が変わるタグなので、
     タグ名からは手元にいつ pull したものが載っているか判らない。
     """
     image = image or driver_image(repo_root)
